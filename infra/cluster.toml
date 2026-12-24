@@ -1,0 +1,69 @@
+# Savepoint cluster: one control node, two workers, one ingress, a shared bucket pool.
+# Replace every <placeholder> and the example IPs before running virtax-install up.
+# Docs: https://docs.virtax.dev/setup/install/servers
+
+[release]
+url = "https://storage.googleapis.com/virtax-releases"
+version = "latest"
+
+[cluster]
+name_servers = ["1.1.1.1", "8.8.8.8"]
+# left_behind = 3600          # how long a moved machine's outbound flows stay via its old worker
+# move_still = 0.05           # the switch aims at 50 ms
+# move_still_at_most = 1      # a move is called off past 1 s
+
+[[cluster.ranges]]
+name = "ports"
+use = "ports"
+blocks = ["<PUBLIC_IP>/32"]
+
+[cluster.worker]
+outside = "eth0"
+
+[cluster.worker.storage]
+local = "/var/lib/virtax/storage"
+
+# Shared pool in an S3-compatible bucket. Works with two workers.
+# The store must support conditional writes (If-None-Match, If-Match).
+[cluster.worker.storage.pools.data]
+store = "s3"
+endpoint = "https://<ACCOUNT_ID>.r2.cloudflarestorage.com"
+bucket = "savepoint-pool"
+prefix = "cluster-1/data"
+region = "auto"
+size = "200GiB"
+key = { id = "<ACCESS_KEY_ID>", secret = "<SECRET_ACCESS_KEY>" }
+
+# Faster alternative: an NVMe-oF TCP target on one of the machines.
+# Comment the bucket pool above, uncomment this, and give each worker its own
+# [worker.storage.target] block with host_nqn and host_id (see cluster.example.toml).
+# [cluster.worker.storage.target]
+# paths = ["<NVME_TARGET_IP>:4420"]
+# subsystem = "nqn.2026-12.savepoint:nvme"
+#
+# [cluster.worker.storage.pools.data]
+# nguid = "<32_HEX_NGUID>"
+
+[[control]]
+name = "ctl-0"
+ssh = "root@<CTL_IP>"
+at = "<CTL_IP>"
+
+[[worker]]
+name = "worker-0"
+ssh = "root@<WORKER_0_IP>"
+at = "<WORKER_0_IP>"
+spare = 2
+
+[[worker]]
+name = "worker-1"
+ssh = "root@<WORKER_1_IP>"
+at = "<WORKER_1_IP>"
+spare = 2
+
+[[ingress]]
+name = "ingress-0"
+ssh = "root@<INGRESS_IP>"
+at = "<INGRESS_IP>"
+addresses = ["<PUBLIC_IP>"]
+# edge = ["eth0"]

@@ -1,0 +1,9 @@
+{
+  "name": "savepoint-bots",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mineflayer": "4.39.1"
+  }
+}

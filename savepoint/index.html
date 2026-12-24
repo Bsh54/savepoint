@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Savepoint</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0b0e14; color: #d7dde8; }
+  header { padding: 20px 28px; border-bottom: 1px solid #1c2330; display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .04em; }
+  .sub { color: #6b7a90; font-size: 12px; }
+  main { padding: 24px 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: #111621; border: 1px solid #1c2330; border-radius: 10px; padding: 16px; }
+  .label { color: #6b7a90; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  .value { font-size: 26px; margin-top: 6px; }
+  .ok { color: #5eead4; } .warn { color: #fbbf24; } .bad { color: #fb7185; }
+  .buttons { padding: 0 28px 28px; display: flex; flex-wrap: wrap; gap: 10px; }
+  button { background: #1b2433; color: #d7dde8; border: 1px solid #2a3648; border-radius: 8px; padding: 10px 14px; font: inherit; cursor: pointer; }
+  button:hover { background: #243044; }
+  pre { padding: 0 28px 28px; color: #8b9bb4; font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header><h1>SAVEPOINT</h1><span class="sub">game servers that never kick you</span></header>
+<main>
+  <div class="card"><div class="label">machine</div><div class="value" id="phase">...</div><div class="sub" id="worker"></div></div>
+  <div class="card"><div class="label">players connected</div><div class="value" id="active">0</div><div class="sub" id="total"></div></div>
+  <div class="card"><div class="label">wakes</div><div class="value" id="wakes">0</div><div class="sub" id="hibernations"></div></div>
+  <div class="card"><div class="label">traffic</div><div class="value" id="traffic">0 B</div><div class="sub" id="target"></div></div>
+</main>
+<div class="buttons">
+  <button onclick="post('/api/move')">move</button>
+  <button onclick="post('/api/capture')">capture</button>
+  <button onclick="post('/api/hibernate')">hibernate</button>
+  <button onclick="post('/api/wake')">wake</button>
+  <button onclick="post('/api/fork?name=fork-1')">fork</button>
+</div>
+<pre id="log"></pre>
+<script>
+const fmt = n => n < 1024 ? n + ' B' : n < 1048576 ? (n/1024).toFixed(1) + ' KB' : (n/1048576).toFixed(1) + ' MB';
+async function refresh() {
+  try {
+    const r = await fetch('/api/status'); const s = await r.json();
+    const m = s.machine, p = s.proxy || {};
+    document.getElementById('phase').textContent = m.phase;
+    document.getElementById('phase').className = 'value ' + (m.phase === 'running' ? 'ok' : m.phase === 'hibernated' ? 'warn' : 'bad');
+    document.getElementById('worker').textContent = m.worker || '';
+    document.getElementById('active').textContent = p.active ?? 0;
+    document.getElementById('total').textContent = (p.total ?? 0) + ' total';
+    document.getElementById('wakes').textContent = p.wakes ?? 0;
+    document.getElementById('hibernations').textContent = (p.hibernations ?? 0) + ' hibernations';
+    document.getElementById('traffic').textContent = fmt((p.bytes_up ?? 0) + (p.bytes_down ?? 0));
+    document.getElementById('target').textContent = p.target ? p.target.host + ':' + p.target.port : '';
+  } catch (e) {}
+}
+async function post(url) {
+  const r = await fetch(url, {method: 'POST'}); const t = await r.text();
+  document.getElementById('log').textContent = url + ' -> ' + t;
+  refresh();
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

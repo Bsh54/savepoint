@@ -1,0 +1,198 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from dataclasses import dataclass, field
+from typing import Protocol
+
+
+class Backend(Protocol):
+    async def phase(self) -> str: ...
+
+    async def wake(self) -> None: ...
+
+    async def hibernate(self) -> None: ...
+
+
+@dataclass
+class ProxyStats:
+    active: int = 0
+    total: int = 0
+    wakes: int = 0
+    hibernations: int = 0
+    bytes_up: int = 0
+    bytes_down: int = 0
+    last_activity: float = field(default_factory=time.monotonic)
+    state: str = "unknown"
+    target: tuple[str, int] = ("", 0)
+
+    def as_dict(self) -> dict:
+        return {
+            "active": self.active,
+            "total": self.total,
+            "wakes": self.wakes,
+            "hibernations": self.hibernations,
+            "bytes_up": self.bytes_up,
+            "bytes_down": self.bytes_down,
+            "state": self.state,
+            "target": {"host": self.target[0], "port": self.target[1]},
+        }
+
+
+class GameProxy:
+    """A TCP proxy that holds player connections while the game machine wakes.
+
+    virtax wakes a hibernated machine for HTTP hosts (`vx host create --wakes`),
+    but a public port has no such flag. This proxy fills that gap: it accepts
+    the player's TCP connection, wakes the machine if it is hibernated, waits
+    until it runs, then pipes the bytes. When every player has left and the
+    idle delay passes, it hibernates the machine again.
+    """
+
+    def __init__(
+        self,
+        backend: Backend,
+        target: tuple[str, int],
+        *,
+        listen_host: str = "0.0.0.0",
+        listen_port: int = 25565,
+        idle_seconds: float = 120.0,
+        wake_timeout: float = 30.0,
+        poll_seconds: float = 0.5,
+    ) -> None:
+        self.backend = backend
+        self.listen_host = listen_host
+        self.listen_port = listen_port
+        self.idle_seconds = idle_seconds
+        self.wake_timeout = wake_timeout
+        self.poll_seconds = poll_seconds
+        self.stats = ProxyStats(target=tuple(target))
+        self._server: asyncio.AbstractServer | None = None
+        self._idle_task: asyncio.Task | None = None
+        self._wake_lock = asyncio.Lock()
+        self._stopping = False
+
+    @property
+    def port(self) -> int:
+        if self._server and self._server.sockets:
+            return self._server.sockets[0].getsockname()[1]
+        return self.listen_port
+
+    async def start(self) -> "GameProxy":
+        self._server = await asyncio.start_server(self._handle, self.listen_host, self.listen_port)
+        self._idle_task = asyncio.create_task(self._idle_loop())
+        return self
+
+    async def stop(self) -> None:
+        self._stopping = True
+        if self._idle_task is not None:
+            self._idle_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._idle_task
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+
+    def set_target(self, host: str, port: int) -> None:
+        """Point new connections at another machine, for a promote."""
+        self.stats.target = (host, port)
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self.stats.active += 1
+        self.stats.total += 1
+        self.stats.last_activity = time.monotonic()
+        try:
+            await self._ensure_awake()
+            host, port = self.stats.target
+            try:
+                backend_reader, backend_writer = await asyncio.wait_for(
+                    asyncio.open_connection(host, port), timeout=self.wake_timeout
+                )
+            except (OSError, asyncio.TimeoutError):
+                return
+            await self._pipe(reader, writer, backend_reader, backend_writer)
+        finally:
+            self.stats.active -= 1
+            self.stats.last_activity = time.monotonic()
+            with contextlib.suppress(Exception):
+                writer.close()
+                await writer.wait_closed()
+
+    async def _ensure_awake(self) -> None:
+        if await self._phase() == "running":
+            return
+        async with self._wake_lock:
+            phase = await self._phase()
+            if phase == "hibernated":
+                await self.backend.wake()
+                self.stats.wakes += 1
+            await self._wait_running()
+
+    async def _phase(self) -> str:
+        try:
+            phase = await self.backend.phase()
+        except Exception:
+            phase = "unknown"
+        self.stats.state = phase
+        return phase
+
+    async def _wait_running(self) -> None:
+        deadline = time.monotonic() + self.wake_timeout
+        while time.monotonic() < deadline:
+            if await self._phase() == "running":
+                return
+            await asyncio.sleep(self.poll_seconds)
+        raise TimeoutError("the game machine did not wake in time")
+
+    async def _pipe(
+        self,
+        client_reader: asyncio.StreamReader,
+        client_writer: asyncio.StreamWriter,
+        backend_reader: asyncio.StreamReader,
+        backend_writer: asyncio.StreamWriter,
+    ) -> None:
+        async def up() -> None:
+            while True:
+                data = await client_reader.read(65536)
+                if not data:
+                    break
+                self.stats.bytes_up += len(data)
+                self.stats.last_activity = time.monotonic()
+                backend_writer.write(data)
+                await backend_writer.drain()
+            with contextlib.suppress(Exception):
+                backend_writer.write_eof()
+
+        async def down() -> None:
+            while True:
+                data = await backend_reader.read(65536)
+                if not data:
+                    break
+                self.stats.bytes_down += len(data)
+                self.stats.last_activity = time.monotonic()
+                client_writer.write(data)
+                await client_writer.drain()
+            with contextlib.suppress(Exception):
+                client_writer.write_eof()
+
+        await asyncio.gather(up(), down(), return_exceptions=True)
+        for writer in (backend_writer, client_writer):
+            with contextlib.suppress(Exception):
+                writer.close()
+                await writer.wait_closed()
+
+    async def _idle_loop(self) -> None:
+        while not self._stopping:
+            await asyncio.sleep(1.0)
+            if self.stats.active:
+                continue
+            if time.monotonic() - self.stats.last_activity < self.idle_seconds:
+                continue
+            try:
+                if await self._phase() == "running":
+                    await self.backend.hibernate()
+                    self.stats.hibernations += 1
+                    self.stats.state = "hibernated"
+            except Exception:
+                pass

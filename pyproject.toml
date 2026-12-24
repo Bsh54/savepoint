@@ -1,0 +1,23 @@
+[project]
+name = "savepoint"
+version = "0.1.0"
+description = "Game servers on virtax that can be moved, forked and put to sleep without kicking a player."
+requires-python = ">=3.10"
+dependencies = ["virtax>=0.1.20", "fastapi", "uvicorn", "mcstatus"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "httpx"]
+
+[project.scripts]
+savepoint = "savepoint.cli:main"
+
+[tool.setuptools]
+packages = ["savepoint"]
+
+[tool.setuptools.package-data]
+savepoint = ["index.html"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

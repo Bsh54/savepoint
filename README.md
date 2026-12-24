@@ -1,0 +1,83 @@
+# Savepoint
+
+**Game servers on virtax that never kick you.**
+
+A Minecraft server you can move to another machine while ten players are online, put to sleep when it is empty, wake on the next join, and fork to test a mod without touching the live world.
+
+Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 December 2026 to 2 January 2027.
+
+## What it does
+
+- **Move without a kick.** `vx machine move` live-migrates the running server to another worker. The machine keeps its addresses and open connections, so players stay connected and see a 31 ms ping spike, not a disconnect.
+- **Sleep when empty, wake on join.** The TCP proxy in front of the server holds a player's connection while the hibernated machine wakes, then pipes the bytes. When the last player leaves, the proxy hibernates the machine after an idle delay.
+- **Fork the world.** Capture a point of the running server, start a copy on another worker, test a mod or a risky command on the copy. If it breaks, the live world never saw it. If it works, promote the copy by pointing the public port at it.
+- **Measure it.** The dashboard shows the machine phase, worker, connected players, wakes, hibernations and traffic. The demo records the numbers: fork time, wake time, move hold time, disconnects.
+
+## How it uses virtax
+
+| Virtax primitive | What Savepoint does with it |
+| --- | --- |
+| Machine | The Minecraft server runs in an OCI machine. |
+| Point | A capture of the running server: world, players, chunks, all in memory. |
+| Disk | The point's disks are copied to start a fork. |
+| Network | The server and its forks live on a private network. |
+| Port | A public TCP port points at the proxy, and `vx port route` promotes a fork. |
+| Move | `vx machine move` moves the live server between workers. |
+| Hibernate / wake | `vx machine hibernate` and `vx machine wake` put the server to sleep and bring it back on any worker. |
+
+The wake-on-connection exists in virtax today for HTTP hosts (`vx host create --wakes`). A public TCP port has no such flag, so Savepoint adds the missing piece: a small asyncio TCP proxy that holds the player's connection while the machine wakes.
+
+## Repository layout
+
+```
+savepoint/            Python package: config, backend, proxy, controller, dashboard, CLI
+tests/                Unit tests for the proxy (wake, coalescing, idle hibernate, target switch)
+docs/                 Research dossier, architecture, demo script, 8-day plan, risks, checklist
+infra/                cluster.toml for two workers, boxd credits email, setup steps
+game/                 Minecraft server image files and the save script
+bots/                 mineflayer bots that play during the demo
+scripts/              bootstrap, demo and record helpers
+```
+
+## Quick start
+
+```sh
+uv venv .venv
+. .venv/bin/activate
+uv pip install -e ".[dev]"
+pytest -q
+```
+
+Copy `.env.example` to `.env` and fill in the cluster API, the key and the machine id. Then:
+
+```sh
+savepoint status        # show the game machine
+savepoint proxy         # run the TCP hold-and-wake proxy
+savepoint dashboard     # run the proxy and the dashboard together
+savepoint move --worker worker-1
+savepoint capture --name before-mod
+savepoint fork --name mod-test --worker worker-0
+savepoint promote --port prt_... --machine mch_...
+savepoint hibernate
+savepoint wake
+```
+
+## The demo
+
+1. Ten bots join a Minecraft server. The dashboard shows 20 TPS, worker-1.
+2. `savepoint move --worker worker-2`. The ping graph shows a 31 ms spike. No bot disconnects.
+3. The bots leave. The proxy hibernates the server. RAM is freed.
+4. A bot joins. The proxy holds its connection, wakes the machine on worker-2, and the bot is in the world.
+5. Capture a point, fork a copy on worker-1, install a mod on the copy, crash it. The live world is untouched.
+6. Fork again, the mod passes, promote the copy. The bots reconnect to the new world.
+
+## Status
+
+- Proxy: implemented and tested (wake coalescing, idle hibernate, target switch).
+- Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `capture`, `fork`, `promote`).
+- Dashboard: implemented (FastAPI plus a single HTML page).
+- Cluster, Minecraft image and bots: files and steps in `infra/` and `game/`, to run on the boxd machines.
+
+## License
+
+MIT.
