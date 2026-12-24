@@ -26,6 +26,8 @@ class ProxyStats:
     last_activity: float = field(default_factory=time.monotonic)
     state: str = "unknown"
     target: tuple[str, int] = ("", 0)
+    last_wake_ms: float | None = None
+    events: list[dict] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {
@@ -37,6 +39,8 @@ class ProxyStats:
             "bytes_down": self.bytes_down,
             "state": self.state,
             "target": {"host": self.target[0], "port": self.target[1]},
+            "last_wake_ms": self.last_wake_ms,
+            "events": self.events[-20:],
         }
 
 
@@ -72,6 +76,11 @@ class GameProxy:
         self._idle_task: asyncio.Task | None = None
         self._wake_lock = asyncio.Lock()
         self._stopping = False
+
+    def _event(self, kind: str, detail: str = "") -> None:
+        self.stats.events.append({"at": time.time(), "kind": kind, "detail": detail})
+        if len(self.stats.events) > 200:
+            del self.stats.events[:-200]
 
     @property
     def port(self) -> int:
@@ -125,9 +134,14 @@ class GameProxy:
         async with self._wake_lock:
             phase = await self._phase()
             if phase == "hibernated":
+                started = time.monotonic()
                 await self.backend.wake()
                 self.stats.wakes += 1
-            await self._wait_running()
+                await self._wait_running()
+                self.stats.last_wake_ms = round((time.monotonic() - started) * 1000, 1)
+                self._event("wake", f"{self.stats.last_wake_ms} ms")
+            else:
+                await self._wait_running()
 
     async def _phase(self) -> str:
         try:
@@ -194,5 +208,6 @@ class GameProxy:
                     await self.backend.hibernate()
                     self.stats.hibernations += 1
                     self.stats.state = "hibernated"
+                    self._event("hibernate", "idle")
             except Exception:
                 pass

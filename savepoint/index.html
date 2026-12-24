@@ -49,7 +49,7 @@ async function refresh() {
     document.getElementById('active').textContent = p.active ?? 0;
     document.getElementById('total').textContent = (p.total ?? 0) + ' total';
     document.getElementById('wakes').textContent = p.wakes ?? 0;
-    document.getElementById('hibernations').textContent = (p.hibernations ?? 0) + ' hibernations';
+    document.getElementById('hibernations').textContent = (p.hibernations ?? 0) + ' hibernations' + (p.last_wake_ms != null ? ' · last wake ' + p.last_wake_ms + ' ms' : '');
     document.getElementById('traffic').textContent = fmt((p.bytes_up ?? 0) + (p.bytes_down ?? 0));
     document.getElementById('target').textContent = p.target ? p.target.host + ':' + p.target.port : '';
   } catch (e) {}

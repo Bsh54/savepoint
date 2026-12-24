@@ -78,6 +78,10 @@ savepoint wake
 - Dashboard: implemented (FastAPI plus a single HTML page).
 - Cluster, Minecraft image and bots: files and steps in `infra/` and `game/`, to run on the boxd machines.
 
+## Built on the shoulders of
+
+Savepoint adapts patterns proven by other virtax hackathon entries: forkyard (fork retry, rollback, outcome-unknown lookup), branchbox (fork, rollback, TTL reaper), vxpg (wake-on-connect proxy, guest hooks), holdfast (TCP connections that survive hibernation), understudy (the 64-layer merge patch), tally (idle detection, metrics), warmfork (warm templates) and multiverse (TCP-preserving fork). See `NOTICE` and `docs/12-reuse.md`.
+
 ## License
 
 MIT.
