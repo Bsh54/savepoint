@@ -14,5 +14,7 @@ Ordre de lecture conseillé :
 10. `10-links.md` : tous les liens.
 11. `11-code-findings.md` : ce qu'on a vérifié dans le code et la doc.
 12. `12-reuse.md` : ce qui reste, et ce qu'on copie chez les autres participants.
+13. `13-boxd-test.md` : le test réel sur une machine boxd, les pièges du noyau et les parades.
+14. `14-local-test.md` : le test local de Minecraft, des bots et du proxy.
 
 Le code est dans `savepoint/`, les tests dans `tests/`, l'infra dans `infra/`, le jeu dans `game/`, les bots dans `bots/`.

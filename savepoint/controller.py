@@ -99,7 +99,7 @@ class Savepoint:
                     made.append(lambda copy=copy: self.client.disk.remove(copy.id))
                     devices.append(virtax.BlockDevice(disk=copy.id, name=device.name, mount_at=device.mount_at))
 
-            start = self.client.image.point(point, disk=boot_copy.id)
+            start = await self.client.image.point(point, disk=boot_copy.id)
             try:
                 arrival = await self.client.machine.create(
                     start, devices=devices, on=worker, name=name, labels=label, wait=True

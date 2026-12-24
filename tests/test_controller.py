@@ -95,7 +95,10 @@ class FakeClient:
         self.disk = FakeDisks(self)
         self.point = FakePoints()
         self.port = FakePorts()
-        self.image = SimpleNamespace(point=lambda point, disk=None: ("point", point.id, disk))
+        async def _point(point, disk=None):
+            return ("point", point.id, disk)
+
+        self.image = SimpleNamespace(point=_point)
 
     async def aclose(self):
         pass
