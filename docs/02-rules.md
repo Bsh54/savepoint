@@ -22,4 +22,17 @@ Source : https://virtax.dev/hackathon/ (page lue le 24 décembre 2026).
 
 **Conduite.** Le code de conduite du dépôt virtax s'applique. Droit néerlandais, tribunaux d'Amsterdam.
 
+
+**Les machines**
+
+La page dit : « Do I need my own server? Yes. virtax needs a Linux server, x86-64 or arm64, with KVM and a kernel of 6.17 or later. One server is enough. » Donc l'hackathon ne fournit pas de machine, et il faut la sienne.
+
+Mais les organisateurs sponsorisent des crédits boxd pour les participants. Hidde, le 23 décembre sur le Discord : « Email your org-id for larger machines to hidde@boxd.sh and receive some credits for the hackathon. (larger machines are nicer and faster to work on with virtax, and we'll happily sponsor our hackathon participants through boxd!) ». Il propose des machines 8 ou 16 vCPU. Laurentiu, le 24 décembre : « If anyone else wants boxd credits let me know ». Hidde le 24 au matin : « To all who emailed me for bigger machines and credits, I'm on it!! »
+
+Melchior a ajouté un bonus optionnel : lier une carte donne 25 EUR, et une recharge jusqu'à 50 EUR est doublée. Ce n'est pas obligatoire si les crédits sont accordés.
+
+Pour Savepoint il faut deux workers pour le move. On demande donc trois machines 16 vCPU : control et ingress sur la première, worker-0, worker-1. Le texte de l'email est dans `infra/boxd-credits-email.md`.
+
+Si les crédits tardent : un serveur dédié ou un VPS avec KVM imbriqué (le VPS Hostinger actuel n'a pas /dev/kvm). Compter 20 à 50 EUR pour la durée du hackathon. La licence virtax est gratuite pendant le hackathon.
+
 **Ce qu'il faut retenir pour nous.** Dépôt public + README + vidéo de 3 minutes. Le jugement est technique. Le dernier dépôt compte. Annonce des gagnants le 8 janvier.
