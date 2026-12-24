@@ -59,3 +59,43 @@ export VIRTAX_API_KEY=$(cat ~/virtax-cluster/.virtax-state/api-key)
 - Le move live : il faut deux workers, donc deux machines boxd (ou trois : control/ingress, worker-0, worker-1).
 - La machine Minecraft sur virtax (testée en Docker sur le VPS, pas encore dans une machine virtax).
 - Le proxy dans une machine du cluster, avec le port public pointé dessus.
+
+## Le noyau boxd n'a ni dummy ni vhost_net (24 décembre 2026)
+
+Le noyau `6.18.0-boxd5` a `CONFIG_VHOST_NET` et `CONFIG_VHOST` non réglés, et pas de module `dummy`. Sans `vhost_net`, le VMM ne peut pas démarrer `eth0` :
+
+```
+ERROR virtax_vmm::vm::virtio: the host cannot start a device error="failure in opening vhost file: No such file or directory (os error 2)" device=eth0
+```
+
+et la machine reste bloquée en `stopped → running` avec `the machine's vsock driver is not running`. Sans `dummy`, le worker ne peut pas créer `virtax-net0` (erreur `Operation not supported`).
+
+Compilation des modules depuis la source Linux 6.18 contre les headers boxd :
+
+```sh
+cd /tmp
+curl -sSL -o linux-6.18.tar.xz https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz
+tar xf linux-6.18.tar.xz
+make -C /lib/modules/6.18.0-boxd5/build M=$PWD/linux-6.18/drivers/vhost CONFIG_VHOST=m CONFIG_VHOST_IOTLB=m CONFIG_VHOST_NET=m modules
+mkdir -p /tmp/dummy-mod
+cp linux-6.18/drivers/net/dummy.c /tmp/dummy-mod/
+echo 'obj-m := dummy.o' > /tmp/dummy-mod/Makefile
+make -C /lib/modules/6.18.0-boxd5/build M=/tmp/dummy-mod modules
+sudo cp linux-6.18/drivers/vhost/vhost.ko linux-6.18/drivers/vhost/vhost_iotlb.ko linux-6.18/drivers/vhost/vhost_net.ko /tmp/dummy-mod/dummy.ko /lib/modules/6.18.0-boxd5/extra/
+sudo depmod -a
+printf "dummy\nvhost_net\n" | sudo tee /etc/modules-load.d/virtax.conf
+sudo modprobe dummy vhost_net
+```
+
+Ensuite, la politique `FORWARD` de l'hôte est en `DROP` (Docker). Les invités n'ont pas de sortie Internet tant qu'on n'ajoute pas :
+
+```sh
+sudo iptables -I FORWARD -s 10.64.0.0/16 -j ACCEPT
+sudo iptables -I FORWARD -d 10.64.0.0/16 -j ACCEPT
+```
+
+Un service `virtax-forward.service` (oneshot) rend ces deux règles persistantes.
+
+**Le proxy dans un invité ne joint pas l'API de l'hôte.** Depuis une machine du réseau `10.64.0.0/16`, `10.49.6.73:7400` tombe dans un NAT en épingle et ne répond pas. Pour le test single-node, le proxy tourne donc sur l'hôte boxd (venv `~/savepoint-venv`, `VIRTAX_API=10.49.6.73`). Pour le cluster à deux workers, le proxy peut tourner sur la machine control/ingress, ou il faut corriger le NAT en épingle.
+
+**Publier un port de l'hôte.** `boxd machine proxy add --vm savepoint-shadrak-01 --port 25565 --raw` donne `savepoint-shadrak-01.boxd.sh:58708` en TCP public.

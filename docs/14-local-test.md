@@ -25,3 +25,12 @@ Sur le VPS, sans virtax, pour valider la partie jeu avant le cluster.
 **Ce que ça prouve**
 
 Le protocole Minecraft passe le proxy sans problème, le wake coalescé et l'hibernation à l'inactivité marchent avec de vrais clients. Il ne manque que le backend virtax réel, testé séparément sur la machine boxd.
+
+## Minecraft dans une machine virtax (24 décembre 2026)
+
+- Machine `mch_28b23b2f80dfb13031e3`, image `itzg/minecraft-server:java21`, 2 vCPU, 2 GiB, 1024 Mo de heap, Paper 1.21.8, RCON.
+- Le premier démarrage télécharge Paper et remappe le serveur ; ensuite `rcon-cli list` répond.
+- Capture : `pnt_70a60d8868f0ea663279`. Hibernation et réveil OK.
+- `bukkit.yml` : passer `connection-throttle` à 0 dans `/data/bukkit.yml` pour que 3 bots depuis la même IP spawnent.
+- Proxy sur l'hôte boxd, port public `savepoint-shadrak-01.boxd.sh:58708` (boxd proxy raw) → 25565.
+- 3 bots mineflayer à travers le port public : les 3 spawnent. Après 20 s sans joueur, la machine s'endort. Une deuxième vague de 3 bots la réveille ; le réveil et le spawn prennent moins d'une seconde.
