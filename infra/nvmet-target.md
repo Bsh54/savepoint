@@ -1,6 +1,6 @@
 # Cible NVMe-oF sur une machine boxd (option rapide)
 
-Le pool bucket est simple mais plus lent. Pour se rapprocher des chiffres du README (capture 0,118 s, move 31 ms), on peut exporter un namespace NVMe-oF TCP depuis une des machines et le donner aux deux workers.
+Le pool bucket est simple mais plus lent. Pour se rapprocher des chiffres publiés par virtax (capture 0,118 s, move 31 ms), on peut exporter un namespace NVMe-oF TCP depuis une des machines et le donner aux deux workers.
 
 **Sur la machine qui porte la cible**
 

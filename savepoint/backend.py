@@ -26,6 +26,8 @@ class VirtaxBackend:
 
     async def phase(self) -> str:
         placed = await self._client.machine.get(self._machine)
+        if getattr(placed, "moving", None):
+            return "moving"
         return str(placed.phase)
 
     async def wake(self) -> None:

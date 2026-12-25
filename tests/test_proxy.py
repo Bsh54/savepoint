@@ -32,7 +32,7 @@ class FakeBackend:
         self.current = "hibernated"
 
 
-async def echo_server(banner: bytes):
+async def echo_server(banner: bytes, port: int = 0):
     async def handle(reader, writer):
         writer.write(banner)
         await writer.drain()
@@ -44,7 +44,7 @@ async def echo_server(banner: bytes):
             await writer.drain()
         writer.close()
 
-    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    server = await asyncio.start_server(handle, "127.0.0.1", port)
     return server, server.sockets[0].getsockname()[1]
 
 
@@ -132,6 +132,52 @@ async def test_target_switch_sends_new_connections_to_the_new_machine():
         for server in (first, second):
             server.close()
             await server.wait_closed()
+
+
+async def test_proxy_waits_for_the_game_port():
+    import socket
+
+    backend = FakeBackend("running")
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    proxy = GameProxy(
+        backend, ("127.0.0.1", port), listen_port=0, idle_seconds=60, connect_timeout=5
+    )
+    await proxy.start()
+    echo = None
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+        await asyncio.sleep(0.5)
+        echo, _ = await echo_server(b"LATE:", port)
+        assert await reader.readexactly(5) == b"LATE:"
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        await proxy.stop()
+        if echo is not None:
+            echo.close()
+            await echo.wait_closed()
+
+
+async def test_proxy_does_not_hibernate_while_moving():
+    backend = FakeBackend("moving")
+    echo, echo_port = await echo_server(b"OK")
+    proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=0.2)
+    await proxy.start()
+    try:
+        await asyncio.sleep(1.6)
+        assert backend.hibernations == 0
+        backend.current = "running"
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+        assert await reader.readexactly(2) == b"OK"
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        await proxy.stop()
+        echo.close()
+        await echo.wait_closed()
 
 
 async def test_connection_starts_a_stopped_machine():

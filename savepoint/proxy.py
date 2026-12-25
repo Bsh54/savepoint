@@ -58,6 +58,7 @@ class GameProxy:
         listen_port: int = 25565,
         idle_seconds: float = 120.0,
         wake_timeout: float = 30.0,
+        connect_timeout: float = 30.0,
         poll_seconds: float = 0.5,
     ) -> None:
         self.backend = backend
@@ -65,6 +66,7 @@ class GameProxy:
         self.listen_port = listen_port
         self.idle_seconds = idle_seconds
         self.wake_timeout = wake_timeout
+        self.connect_timeout = connect_timeout
         self.poll_seconds = poll_seconds
         self.stats = ProxyStats(target=tuple(target))
         self._server: asyncio.AbstractServer | None = None
@@ -113,9 +115,7 @@ class GameProxy:
                 return
             host, port = self.stats.target
             try:
-                backend_reader, backend_writer = await asyncio.wait_for(
-                    asyncio.open_connection(host, port), timeout=self.wake_timeout
-                )
+                backend_reader, backend_writer = await self._connect_backend(host, port)
             except (OSError, asyncio.TimeoutError):
                 self._event("connect-error", f"{host}:{port}")
                 return
@@ -126,6 +126,21 @@ class GameProxy:
             with contextlib.suppress(Exception):
                 writer.close()
                 await writer.wait_closed()
+
+    async def _connect_backend(
+        self, host: str, port: int
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        deadline = time.monotonic() + self.connect_timeout
+        last_error: BaseException | None = None
+        while time.monotonic() < deadline:
+            try:
+                return await asyncio.wait_for(
+                    asyncio.open_connection(host, port), timeout=2.0
+                )
+            except (OSError, asyncio.TimeoutError) as error:
+                last_error = error
+                await asyncio.sleep(0.25)
+        raise last_error or TimeoutError(f"{host}:{port} did not open in time")
 
     async def _ensure_awake(self) -> None:
         if await self._phase() == "running":

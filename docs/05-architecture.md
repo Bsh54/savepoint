@@ -43,7 +43,7 @@ machine de jeu (Paper, dans une machine virtax, worker-1 ou worker-2)
 1. Un joueur se connecte au proxy. La machine est hibernée.
 2. Le proxy prend le verrou de wake, revérifie la phase, appelle `wake`.
 3. Les autres connexions qui arrivent attendent le même verrou. Un seul wake part.
-4. La machine revient sur le worker choisi par le placement, en 0,09 s.
+4. La machine revient sur le worker choisi par le placement, en 2,9 à 4,6 s sur notre pool R2.
 5. Le proxy ouvre la connexion vers l'adresse privée et relaie. Le joueur voit le monde.
 
 **Le fork et le promote**

@@ -123,3 +123,27 @@ Bucket Cloudflare R2 `savepoint-pool`, pool S3 de 256 GiB. Un pool de 50 GiB ne 
 **Ce que ça valide**
 
 Le move, le fork sur l'autre worker, le réveil et le proxy fonctionnent sur un vrai cluster à deux workers. Le bot reste connecté pendant le move.
+
+## Tests poussés (25 décembre 2026)
+
+**Cinq bots pendant le move**
+
+Cinq bots mineflayer connectés par le port public, puis `savepoint move --worker worker-1` : `move_ms` 21508,2, `held_still_ms` 145,0, `outcome` arrived, zéro `socketClosed`, ping 23 à 29 ms, positions stables. Le résumé du script : `SUMMARY disconnects=5 socketClosed=0` (les cinq `disconnects` sont les `quitting` de fin de test).
+
+**Move appelé**
+
+`move(worker="worker-0", held_still_at_most=timedelta(milliseconds=1))` : `outcome` called-off, `why` = « it may be held still 1 ms, less than the least a switch takes on this worker (161 ms: 10 ms for the last at the least and 151 ms for the rest of a switch here) ». La machine reste sur worker-1. Le contrôleur rapporte bien le `CalledOff`.
+
+**Bascule vers le fork**
+
+Le proxy pointe sur le fork (`POST /api/target?host=10.64.0.3&port=25565`), un bot rejoint, `rcon-cli list` sur le fork répond `There are 1 of a max of 20 players online: bot0`. Le fork est sur worker-0, la machine principale sur worker-1.
+
+**Deux bugs trouvés en poussant les tests**
+
+- `connection-throttle: 4000` dans le `bukkit.yml` de la nouvelle machine : quatre bots sur cinq étaient éjectés au premier connect. Passé à 0.
+- Le proxy ne tentait la connexion au backend qu'une fois. Après un démarrage à froid, le serveur Minecraft met une trentaine de secondes à ouvrir le port, et les joueurs étaient fermés. Le proxy réessaie maintenant la connexion au backend pendant `connect_timeout` (30 s par défaut). Un test unitaire couvre le cas.
+- Le proxy pouvait hiberner la machine pendant un move. `VirtaxBackend.phase()` renvoie `moving` quand `placed.moving` est posé, et le proxy attend la fin du move avant de connecter ou d'hiberner. Un test unitaire couvre le cas.
+
+**Tests unitaires**
+
+18 tests passent, dont le réveil partagé, l'hibernation après inactivité, la bascule de cible, le démarrage d'une machine arrêtée, l'attente du port du jeu et le non-hibernation pendant un move.

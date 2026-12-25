@@ -8,7 +8,7 @@ Les juges sont l'équipe virtax, les gens qui ont écrit le code.
 
 **Ce qu'ils valorisent, d'après leur blog (50 posts) et leur README**
 
-- La vitesse mesurée : capture 0,118 s, fork 0,27 s, réveil 0,09 s, move tenu immobile 31 ms médian et 55 ms p99.
+- La vitesse mesurée sur notre cluster R2 : fork 26,5 s, réveil 2,9 à 4,6 s, move tenu immobile 145 ms avec cinq bots, zéro déconnexion. Les chiffres publiés par virtax (capture 0,118 s, fork 0,27 s, réveil 0,09 s, move 31 ms médian) correspondent à un pool local plus rapide.
 - Les quatre primitives : machine, disque, réseau, point.
 - Le « built to be built on » : ce qui rend la plateforme utilisable par d'autres.
 - Les charges réelles : jobs CI, sandboxes IA, serveurs de jeu.
