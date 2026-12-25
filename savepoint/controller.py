@@ -197,6 +197,14 @@ class Savepoint:
 
         return await asyncio.to_thread(call)
 
+    async def _say(self, text: str, color: str = "yellow", title: bool = False) -> None:
+        """Tell the players what is happening, in the game, so they know to stay."""
+        payload = json.dumps({"text": text, "color": color})
+        with contextlib.suppress(Exception):
+            await self.exec(["rcon-cli", "--", "tellraw", "@a", payload])
+            if title:
+                await self.exec(["rcon-cli", "--", "title", "@a", "title", payload])
+
     async def cutover(
         self,
         fork: str,
@@ -213,6 +221,7 @@ class Savepoint:
         target = await self._set_target(dashboard, address, self.port)
         listed = await self.exec(["rcon-cli", "list"])
         players = parse_players(listed["out"])
+        await self._say("Switching you to the copy. You stay in the game.", "aqua")
         transfer = await self.exec(
             ["rcon-cli", "transfer", public_host, str(public_port), "@a"]
         )
@@ -253,6 +262,17 @@ class Savepoint:
                 await task
             return None
 
+    async def _pulse_game(self, stop: asyncio.Event) -> None:
+        """Keep the game process mostly still while the move copies its memory, letting it tick often
+        enough that the server's keepalive does not time the players out."""
+        while not stop.is_set():
+            await self._hold_game("STOP")
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=8.0)
+            await self._hold_game("CONT")
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=0.6)
+
     async def _hold_game(self, signal: str) -> None:
         """Stop or resume the game process, so its memory stops changing while the move copies it."""
         script = (
@@ -272,23 +292,22 @@ class Savepoint:
                 await self.resume()
             elif info.phase == "stopped":
                 await self.start()
+            if attempt == 0:
+                await self._say("Moving the server to another worker. You stay connected.", "yellow")
             progress = asyncio.create_task(self._move_progress())
-            await self._hold_game("STOP")
             await asyncio.sleep(0.5)
             try:
                 arrival = await self.client.machine.move(
                     self.machine, to=worker, held_still_at_most=held_still_at_most, wait=True
                 )
             except virtax.Conflict:
-                await self._hold_game("CONT")
                 await self._finish_progress(progress)
                 if attempt == 3:
                     raise
                 await asyncio.sleep(0.5)
                 continue
-            finally:
-                await self._hold_game("CONT")
             held = await self._finish_progress(progress)
+            await self._say("Move done. You stayed connected.", "green", title=True)
             break
         placed = arrival.machine
         result = {

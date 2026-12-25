@@ -362,7 +362,8 @@ async def test_cutover_switches_the_target_and_transfers_players():
     result = await controller.cutover("mch_2", "play.example.com", 25565, "http://dash")
     assert seen["target"] == ("http://dash", "10.64.0.3", 25565)
     assert result["players"] == ["alice", "bob"]
-    assert seen["commands"][1] == [
+    assert ["rcon-cli", "--", "tellraw", "@a", '{"text": "Switching you to the copy. You stay in the game.", "color": "aqua"}'] in seen["commands"]
+    assert seen["commands"][-1] == [
         "rcon-cli",
         "transfer",
         "play.example.com",
