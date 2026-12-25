@@ -1,0 +1,24 @@
+Savepoint
+Copyright 2026 Shadrak Bessanh
+Licensed under the MIT License (see LICENSE).
+
+Savepoint adapts patterns proven by other virtax hackathon entries. No source
+file was copied; the ideas and the public interfaces are credited here.
+
+- forkyard (https://github.com/0x65dead/forkyard): fork retry, rollback and
+  outcome-unknown lookup. No license file was present in the repository when
+  read.
+- branchbox (https://github.com/stellarlumens29/branchbox): fork, rollback and
+  TTL reaper. Copyright 2026 Fajar Sulistyo Nugroho, Apache License 2.0.
+- vxpg (https://github.com/gifarz/vxpg): wake-on-connect proxy and guest hooks.
+  Copyright 2026 Muhammad Gifar Zaini, MIT License.
+- holdfast (https://github.com/GGGODLIN/holdfast): TCP connections that survive
+  hibernation. Apache License 2.0.
+- understudy (https://github.com/VladimirRadev/understudy): the 64-layer merge
+  patch. Apache License 2.0.
+- tally (https://github.com/Ankith-m1006/tally): idle detection and metrics.
+  Copyright 2026 Ankith-m1006, Apache License 2.0 or MIT License.
+- warmfork (https://github.com/bejenaru1/warmfork): warm templates. No license
+  file was present in the repository when read.
+- multiverse (https://github.com/rhedwan/multiverse): TCP-preserving fork.
+  Copyright 2026 Ridwan Adeyemo, MIT License.

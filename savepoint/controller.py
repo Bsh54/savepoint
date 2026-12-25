@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from dataclasses import dataclass
 
@@ -13,10 +14,11 @@ class MachineInfo:
     phase: str
     worker: str | None
     name: str | None
+    moving: str | None = None
+    called_off: str | None = None
 
 
 def summarise(samples_ms: list[float]) -> dict:
-    """Median and p95 of a list of timings, as forkyard does for fork times."""
     if not samples_ms:
         return {"runs": 0, "median_ms": None, "p95_ms": None, "min_ms": None, "max_ms": None}
     ordered = sorted(samples_ms)
@@ -30,36 +32,40 @@ def summarise(samples_ms: list[float]) -> dict:
     }
 
 
+def outcome_of(arrival) -> dict:
+    if isinstance(arrival, virtax.CalledOff):
+        return {"outcome": "called-off", "why": arrival.why}
+    if isinstance(arrival, virtax.Overtaken):
+        return {"outcome": "overtaken", "why": None}
+    return {"outcome": "arrived", "why": None}
+
+
 class Savepoint:
-    """The operations Savepoint runs against a virtax cluster.
+    """The operations Savepoint runs against a virtax cluster."""
 
-    Every call maps to one virtax operation: capture a point, fork a machine
-    from it, move the running machine, hibernate or wake it, and point a public
-    port at another machine.
-
-    The fork follows the recipe proven by forkyard and branchbox: retry a
-    capture refused while a disk is being let go, copy every disk of the point
-    (image.point copies the boot disk alone), find a machine by label when the
-    create outcome is unknown, roll back in reverse order on failure, and give
-    the fork its own machine id.
-    """
-
-    def __init__(self, api: str, key: str, machine: str, *, net: str = "eth0", port: int = 25565, vx: str = "vx") -> None:
+    def __init__(self, api: str, key: str, machine: str, *, net: str = "eth0", port: int = 25565) -> None:
         self.client = virtax.AsyncClient(api=api, proof=key)
         self.machine = machine
         self.net = net
         self.port = port
-        self.vx = vx
+        self.last_move: dict | None = None
 
     async def close(self) -> None:
         await self.client.aclose()
 
     async def info(self) -> MachineInfo:
         placed = await self.client.machine.get(self.machine)
-        return MachineInfo(id=str(placed.id), phase=str(placed.phase), worker=placed.on, name=placed.name)
+        called_off = placed.called_off.why if getattr(placed, "called_off", None) else None
+        return MachineInfo(
+            id=str(placed.id),
+            phase=str(placed.phase),
+            worker=placed.on,
+            name=placed.name,
+            moving=placed.moving,
+            called_off=called_off,
+        )
 
     async def capture(self, name: str | None = None, *, retries: int = 5):
-        """Capture a point, retrying the conflict a capture can hit while a disk is being let go."""
         for attempt in range(retries):
             try:
                 return await self.client.machine.capture(self.machine, name=name, wait=True)
@@ -69,7 +75,6 @@ class Savepoint:
                 await asyncio.sleep(0.25 * (attempt + 1))
 
     async def save_world(self, machine: str | None = None) -> dict:
-        """Flush the Minecraft world to disk before a capture."""
         return await self.exec(["rcon-cli", "save-all", "flush"], machine=machine)
 
     async def fork(self, name: str, worker: str | None = None, *, point=None, save: bool = True) -> dict:
@@ -104,10 +109,10 @@ class Savepoint:
                 arrival = await self.client.machine.create(
                     start, devices=devices, on=worker, name=name, labels=label, wait=True
                 )
+                if isinstance(arrival, virtax.CalledOff):
+                    raise RuntimeError(f"the fork was called off: {arrival.why}")
                 placed = arrival.machine
             except virtax.Unavailable as error:
-                # The create may have happened. Look for it by label before retrying,
-                # or a blind retry makes a second machine.
                 if not isinstance(error.failure, virtax.OutcomeUnknown):
                     raise
                 found = await self.client.machine.list(labels=label)
@@ -150,36 +155,76 @@ class Savepoint:
             "to": {"machine": str(target.machine), "net": target.net, "port": target.port} if target else None,
         }
 
+    async def _move_progress(self):
+        held = None
+        try:
+            stream = await self.client.machine.moving(self.machine)
+            async for progress in stream:
+                if progress.held_still is not None:
+                    held = progress.held_still
+                if progress.step in ("done", "failed"):
+                    break
+        except Exception:
+            pass
+        return held
+
+    async def _finish_progress(self, task: asyncio.Task):
+        try:
+            return await asyncio.wait_for(task, timeout=0.5)
+        except Exception:
+            task.cancel()
+            with contextlib.suppress(Exception):
+                await task
+            return None
+
     async def move(self, worker: str | None = None, held_still_at_most=None) -> dict:
         started = time.monotonic()
-        arrival = await self.client.machine.move(
-            self.machine, to=worker, held_still_at_most=held_still_at_most, wait=True
-        )
+        progress = asyncio.create_task(self._move_progress())
+        try:
+            arrival = await self.client.machine.move(
+                self.machine, to=worker, held_still_at_most=held_still_at_most, wait=True
+            )
+        finally:
+            held = await self._finish_progress(progress)
         placed = arrival.machine
-        return {
+        result = {
             "machine": str(placed.id),
             "phase": str(placed.phase),
             "worker": placed.on,
-            "called_off": getattr(arrival, "why", None),
             "move_ms": round((time.monotonic() - started) * 1000, 1),
         }
+        result.update(outcome_of(arrival))
+        if held is not None:
+            result["held_still_ms"] = round(held.total_seconds() * 1000, 1)
+        self.last_move = result
+        return result
 
     async def hibernate(self) -> MachineInfo:
-        await self.client.machine.hibernate(self.machine, wait=True)
+        arrival = await self.client.machine.hibernate(self.machine, wait=True)
+        if isinstance(arrival, virtax.CalledOff):
+            raise RuntimeError(f"the hibernation was called off: {arrival.why}")
         return await self.info()
 
     async def wake(self) -> MachineInfo:
-        await self.client.machine.wake(self.machine, wait=True)
+        arrival = await self.client.machine.wake(self.machine, wait=True)
+        if isinstance(arrival, virtax.CalledOff):
+            raise RuntimeError(f"the wake was called off: {arrival.why}")
         return await self.info()
 
     async def exec(self, command: list[str], machine: str | None = None) -> dict:
-        proc = await asyncio.create_subprocess_exec(
-            self.vx, "machine", "exec", machine or self.machine, "--", *command,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        out, err = await proc.communicate()
-        return {"code": proc.returncode, "out": out.decode(errors="replace"), "err": err.decode(errors="replace")}
+        call = await self.client.inside.exec(machine or self.machine, command)
+        out, err = bytearray(), bytearray()
+        code: int | None = None
+        async for written in call:
+            if isinstance(written, virtax.Output):
+                out.extend(written.bytes)
+            elif isinstance(written, virtax.Errors):
+                err.extend(written.bytes)
+            elif isinstance(written, virtax.Exited):
+                code = written.code
+            elif isinstance(written, virtax.Signalled):
+                code = -1
+        return {"code": code if code is not None else -1, "out": out.decode(errors="replace"), "err": err.decode(errors="replace")}
 
     async def world_hash(self, machine: str | None = None, path: str = "/data/world") -> str | None:
         result = await self.exec(

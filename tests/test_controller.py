@@ -21,6 +21,39 @@ class FakePoint:
         self.shape = SimpleNamespace(devices=(virtax.NetDevice(network="net_1", name="eth0"),))
 
 
+class FakeCommand:
+    def __init__(self, out: bytes = b"", err: bytes = b"", code: int = 0) -> None:
+        self.items = [virtax.Output(bytes=out)]
+        if err:
+            self.items.append(virtax.Errors(bytes=err))
+        self.items.append(virtax.Exited(code=code))
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.items:
+            raise StopAsyncIteration
+        return self.items.pop(0)
+
+
+class FakeInside:
+    def __init__(self, parent) -> None:
+        self.parent = parent
+
+    async def exec(self, machine, command, **kwargs):
+        self.parent.execs.append({"machine": machine, "command": list(command)})
+        return FakeCommand(out=b"ok")
+
+
+class EmptyStream:
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
+
 class FakeMachines:
     def __init__(self, parent) -> None:
         self.parent = parent
@@ -40,20 +73,35 @@ class FakeMachines:
             raise virtax.Unavailable(virtax.OutcomeUnknown(why="lost"), "outcome unknown")
         placed = SimpleNamespace(id="mch_2", phase="running", on=on, name=name)
         self.parent.machines.append(placed)
-        return SimpleNamespace(machine=placed)
+        if self.parent.fork_outcome == "called-off":
+            return virtax.CalledOff(machine=placed, doing="start", why="no room")
+        return virtax.Arrived(machine=placed)
 
     async def list(self, *, labels=None):
         return list(self.parent.machines)
 
     async def get(self, machine):
-        return SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc")
+        return SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc", moving=None, called_off=None)
 
     async def remove(self, machine, *, disks=None):
         self.parent.removed.append(machine)
 
     async def move(self, machine, *, to=None, held_still_at_most=None, wait=False):
         placed = SimpleNamespace(id=machine, phase="running", on=to, name="mc")
-        return SimpleNamespace(machine=placed)
+        if self.parent.move_outcome == "called-off":
+            return virtax.CalledOff(machine=placed, doing="move", why="too slow")
+        if self.parent.move_outcome == "overtaken":
+            return virtax.Overtaken(machine=placed)
+        return virtax.Arrived(machine=placed)
+
+    async def moving(self, machine):
+        return EmptyStream()
+
+    async def hibernate(self, machine, *, wait=False):
+        return virtax.Arrived(machine=SimpleNamespace(id=machine, phase="hibernated", on=None, name="mc"))
+
+    async def wake(self, machine, *, wait=False):
+        return virtax.Arrived(machine=SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc"))
 
 
 class FakeDisks:
@@ -87,14 +135,18 @@ class FakeClient:
         self.captures = 0
         self.conflict_captures = 0
         self.outcome_unknown = False
+        self.fork_outcome = "arrived"
+        self.move_outcome = "arrived"
         self.created = []
         self.copied = []
         self.removed = []
+        self.execs = []
         self.machines = []
         self.machine = FakeMachines(self)
         self.disk = FakeDisks(self)
         self.point = FakePoints()
         self.port = FakePorts()
+        self.inside = FakeInside(self)
         async def _point(point, disk=None):
             return ("point", point.id, disk)
 
@@ -136,6 +188,13 @@ async def test_fork_finds_the_machine_when_the_create_outcome_is_unknown():
     assert result["machine"] == "mch_2"
 
 
+async def test_fork_reports_called_off():
+    controller, fake = make()
+    fake.fork_outcome = "called-off"
+    with pytest.raises(RuntimeError, match="no room"):
+        await controller.fork("mod-test", worker="worker-0", save=False)
+
+
 async def test_promote_refuses_a_fork_that_is_not_running():
     controller, fake = make()
     fake.machine.get = lambda machine: _not_running()
@@ -151,6 +210,37 @@ async def test_promote_points_the_port():
     controller, fake = make()
     result = await controller.promote("prt_1", "mch_2")
     assert result["to"]["machine"] == "mch_2"
+
+
+async def test_move_reports_arrived():
+    controller, fake = make()
+    result = await controller.move("worker-2")
+    assert result["outcome"] == "arrived"
+    assert result["worker"] == "worker-2"
+    assert controller.last_move == result
+
+
+async def test_move_reports_called_off():
+    controller, fake = make()
+    fake.move_outcome = "called-off"
+    result = await controller.move("worker-2")
+    assert result["outcome"] == "called-off"
+    assert result["why"] == "too slow"
+
+
+async def test_move_reports_overtaken():
+    controller, fake = make()
+    fake.move_outcome = "overtaken"
+    result = await controller.move("worker-2")
+    assert result["outcome"] == "overtaken"
+
+
+async def test_exec_reads_output_and_exit_code():
+    controller, fake = make()
+    result = await controller.exec(["echo", "hi"])
+    assert result["code"] == 0
+    assert result["out"] == "ok"
+    assert fake.execs[0]["command"] == ["echo", "hi"]
 
 
 def test_summarise_gives_median_and_p95():

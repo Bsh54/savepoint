@@ -11,6 +11,7 @@ class FakeBackend:
     def __init__(self, phase: str = "hibernated") -> None:
         self.current = phase
         self.wakes = 0
+        self.starts = 0
         self.hibernations = 0
 
     async def phase(self) -> str:
@@ -18,6 +19,11 @@ class FakeBackend:
 
     async def wake(self) -> None:
         self.wakes += 1
+        await asyncio.sleep(0.05)
+        self.current = "running"
+
+    async def start(self) -> None:
+        self.starts += 1
         await asyncio.sleep(0.05)
         self.current = "running"
 
@@ -126,3 +132,21 @@ async def test_target_switch_sends_new_connections_to_the_new_machine():
         for server in (first, second):
             server.close()
             await server.wait_closed()
+
+
+async def test_connection_starts_a_stopped_machine():
+    backend = FakeBackend("stopped")
+    echo, echo_port = await echo_server(b"OK")
+    proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=60)
+    await proxy.start()
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+        assert await reader.readexactly(2) == b"OK"
+        writer.close()
+        await writer.wait_closed()
+        assert backend.starts == 1
+        assert backend.wakes == 0
+    finally:
+        await proxy.stop()
+        echo.close()
+        await echo.wait_closed()

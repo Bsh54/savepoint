@@ -22,7 +22,15 @@ def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI
     async def status() -> dict:
         info = await controller.info()
         return {
-            "machine": {"id": info.id, "phase": info.phase, "worker": info.worker, "name": info.name},
+            "machine": {
+                "id": info.id,
+                "phase": info.phase,
+                "worker": info.worker,
+                "name": info.name,
+                "moving": info.moving,
+                "called_off": info.called_off,
+            },
+            "last_move": controller.last_move,
             "proxy": proxy.stats.as_dict() if proxy else None,
         }
 

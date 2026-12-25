@@ -8,7 +8,7 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 Dece
 
 ## What it does
 
-- **Move without a kick.** `vx machine move` live-migrates the running server to another worker. The machine keeps its addresses and open connections, so players stay connected and see a 31 ms ping spike, not a disconnect.
+- **Move without a kick.** `vx machine move` live-migrates the running server to another worker. The machine keeps its addresses and open connections, so players stay connected and see a short ping spike, not a disconnect.
 - **Sleep when empty, wake on join.** The TCP proxy in front of the server holds a player's connection while the hibernated machine wakes, then pipes the bytes. When the last player leaves, the proxy hibernates the machine after an idle delay.
 - **Fork the world.** Capture a point of the running server, start a copy on another worker, test a mod or a risky command on the copy. If it breaks, the live world never saw it. If it works, promote the copy by pointing the public port at it.
 - **Measure it.** The dashboard shows the machine phase, worker, connected players, wakes, hibernations and traffic. The demo records the numbers: fork time, wake time, move hold time, disconnects.
@@ -73,10 +73,11 @@ savepoint wake
 
 ## Status
 
-- Proxy: implemented and tested (wake coalescing, idle hibernate, target switch).
-- Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `capture`, `fork`, `promote`).
+- Proxy: implemented and tested (wake coalescing, idle hibernate, target switch, start a stopped machine).
+- Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `capture`, `fork`, `promote`), with `Arrived`, `CalledOff` and `Overtaken` handled and `exec` through the SDK.
 - Dashboard: implemented (FastAPI plus a single HTML page).
-- Cluster, Minecraft image and bots: files and steps in `infra/` and `game/`, to run on the boxd machines.
+- Verified on a boxd machine: Minecraft 1.21.8 in a virtax machine, capture, hibernate, wake in 549 ms, fork in 2.4 s, three bots through the proxy, idle hibernate and wake on the next join.
+- Live move: implemented; the two-worker cluster is the next step.
 
 ## Built on the shoulders of
 

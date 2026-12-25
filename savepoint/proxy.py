@@ -12,6 +12,8 @@ class Backend(Protocol):
 
     async def wake(self) -> None: ...
 
+    async def start(self) -> None: ...
+
     async def hibernate(self) -> None: ...
 
 
@@ -45,14 +47,7 @@ class ProxyStats:
 
 
 class GameProxy:
-    """A TCP proxy that holds player connections while the game machine wakes.
-
-    virtax wakes a hibernated machine for HTTP hosts (`vx host create --wakes`),
-    but a public port has no such flag. This proxy fills that gap: it accepts
-    the player's TCP connection, wakes the machine if it is hibernated, waits
-    until it runs, then pipes the bytes. When every player has left and the
-    idle delay passes, it hibernates the machine again.
-    """
+    """A TCP proxy that holds player connections while the game machine wakes."""
 
     def __init__(
         self,
@@ -104,7 +99,6 @@ class GameProxy:
             await self._server.wait_closed()
 
     def set_target(self, host: str, port: int) -> None:
-        """Point new connections at another machine, for a promote."""
         self.stats.target = (host, port)
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -112,13 +106,18 @@ class GameProxy:
         self.stats.total += 1
         self.stats.last_activity = time.monotonic()
         try:
-            await self._ensure_awake()
+            try:
+                await self._ensure_awake()
+            except Exception as error:
+                self._event("wake-error", str(error))
+                return
             host, port = self.stats.target
             try:
                 backend_reader, backend_writer = await asyncio.wait_for(
                     asyncio.open_connection(host, port), timeout=self.wake_timeout
                 )
             except (OSError, asyncio.TimeoutError):
+                self._event("connect-error", f"{host}:{port}")
                 return
             await self._pipe(reader, writer, backend_reader, backend_writer)
         finally:
@@ -133,15 +132,17 @@ class GameProxy:
             return
         async with self._wake_lock:
             phase = await self._phase()
+            if phase == "running":
+                return
+            started = time.monotonic()
             if phase == "hibernated":
-                started = time.monotonic()
                 await self.backend.wake()
                 self.stats.wakes += 1
-                await self._wait_running()
-                self.stats.last_wake_ms = round((time.monotonic() - started) * 1000, 1)
-                self._event("wake", f"{self.stats.last_wake_ms} ms")
-            else:
-                await self._wait_running()
+            elif phase == "stopped":
+                await self.backend.start()
+            await self._wait_running()
+            self.stats.last_wake_ms = round((time.monotonic() - started) * 1000, 1)
+            self._event("wake", f"{self.stats.last_wake_ms} ms")
 
     async def _phase(self) -> str:
         try:
@@ -190,7 +191,13 @@ class GameProxy:
             with contextlib.suppress(Exception):
                 client_writer.write_eof()
 
-        await asyncio.gather(up(), down(), return_exceptions=True)
+        up_task = asyncio.create_task(up())
+        down_task = asyncio.create_task(down())
+        _, pending = await asyncio.wait({up_task, down_task}, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+            with contextlib.suppress(Exception):
+                await task
         for writer in (backend_writer, client_writer):
             with contextlib.suppress(Exception):
                 writer.close()
@@ -203,11 +210,14 @@ class GameProxy:
                 continue
             if time.monotonic() - self.stats.last_activity < self.idle_seconds:
                 continue
-            try:
-                if await self._phase() == "running":
-                    await self.backend.hibernate()
-                    self.stats.hibernations += 1
-                    self.stats.state = "hibernated"
-                    self._event("hibernate", "idle")
-            except Exception:
-                pass
+            async with self._wake_lock:
+                if self.stats.active:
+                    continue
+                try:
+                    if await self._phase() == "running":
+                        await self.backend.hibernate()
+                        self.stats.hibernations += 1
+                        self.stats.state = "hibernated"
+                        self._event("hibernate", "idle")
+                except Exception as error:
+                    self._event("hibernate-error", str(error))

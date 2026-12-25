@@ -12,6 +12,8 @@ class Backend(Protocol):
 
     async def wake(self) -> None: ...
 
+    async def start(self) -> None: ...
+
     async def hibernate(self) -> None: ...
 
 
@@ -27,10 +29,19 @@ class VirtaxBackend:
         return str(placed.phase)
 
     async def wake(self) -> None:
-        await self._client.machine.wake(self._machine, wait=True)
+        arrival = await self._client.machine.wake(self._machine, wait=True)
+        if isinstance(arrival, virtax.CalledOff):
+            raise RuntimeError(f"the wake was called off: {arrival.why}")
+
+    async def start(self) -> None:
+        arrival = await self._client.machine.start(self._machine, wait=True)
+        if isinstance(arrival, virtax.CalledOff):
+            raise RuntimeError(f"the start was called off: {arrival.why}")
 
     async def hibernate(self) -> None:
-        await self._client.machine.hibernate(self._machine, wait=True)
+        arrival = await self._client.machine.hibernate(self._machine, wait=True)
+        if isinstance(arrival, virtax.CalledOff):
+            raise RuntimeError(f"the hibernation was called off: {arrival.why}")
 
     async def close(self) -> None:
         await self._client.aclose()
