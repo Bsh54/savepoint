@@ -88,9 +88,15 @@ class GameProxy:
         return self.listen_port
 
     async def start(self) -> "GameProxy":
-        self._server = await asyncio.start_server(self._handle, self.listen_host, self.listen_port)
+        self._server = await asyncio.start_server(self._accept, self.listen_host, self.listen_port)
         self._idle_task = asyncio.create_task(self._idle_loop())
         return self
+
+    def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self.stats.active += 1
+        self.stats.total += 1
+        self.stats.last_activity = time.monotonic()
+        asyncio.create_task(self._handle(reader, writer))
 
     async def stop(self) -> None:
         self._stopping = True
@@ -152,9 +158,6 @@ class GameProxy:
             await writer.drain()
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        self.stats.active += 1
-        self.stats.total += 1
-        self.stats.last_activity = time.monotonic()
         try:
             first = None
             try:
@@ -194,6 +197,7 @@ class GameProxy:
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         deadline = time.monotonic() + self.connect_timeout
         last_error: BaseException | None = None
+        last_wake_check = 0.0
         while time.monotonic() < deadline:
             try:
                 return await asyncio.wait_for(
@@ -201,6 +205,13 @@ class GameProxy:
                 )
             except (OSError, asyncio.TimeoutError) as error:
                 last_error = error
+                now = time.monotonic()
+                if now - last_wake_check >= 1.0:
+                    last_wake_check = now
+                    try:
+                        await self._ensure_awake()
+                    except Exception:
+                        pass
                 await asyncio.sleep(0.25)
         raise last_error or TimeoutError(f"{host}:{port} did not open in time")
 
