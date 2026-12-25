@@ -53,8 +53,8 @@ async function refresh() {
     document.getElementById('phase').textContent = m.phase;
     document.getElementById('phase').className = 'value ' + (m.phase === 'running' ? 'ok' : m.phase === 'hibernated' ? 'warn' : 'bad');
     document.getElementById('worker').textContent = (m.worker || '') + (m.moving ? ' -> ' + m.moving : '') + (m.called_off ? ' | ' + m.called_off : '');
-    document.getElementById('active').textContent = p.active ?? 0;
-    document.getElementById('total').textContent = (p.total ?? 0) + ' total';
+    document.getElementById('active').textContent = p.players ?? 0;
+    document.getElementById('total').textContent = (p.total ?? 0) + ' total' + (p.active != null && p.active !== p.players ? ' | ' + p.active + ' open' : '');
     document.getElementById('wakes').textContent = p.wakes ?? 0;
     document.getElementById('hibernations').textContent = (p.hibernations ?? 0) + ' hibernations' + (p.last_wake_ms != null ? ' | last wake ' + p.last_wake_ms + ' ms' : '');
     document.getElementById('traffic').textContent = fmt((p.bytes_up ?? 0) + (p.bytes_down ?? 0));
