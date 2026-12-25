@@ -26,6 +26,14 @@ def build_parser() -> argparse.ArgumentParser:
     promote = sub.add_parser("promote", help="point a public port at another machine")
     promote.add_argument("--port", required=True)
     promote.add_argument("--machine", required=True)
+    cutover = sub.add_parser(
+        "cutover", help="switch the proxy to a fork and transfer the players to it"
+    )
+    cutover.add_argument("--fork", required=True)
+    cutover.add_argument("--public-host", required=True)
+    cutover.add_argument("--public-port", type=int, required=True)
+    cutover.add_argument("--dashboard", default="http://127.0.0.1:8080")
+    cutover.add_argument("--hibernate-old", action="store_true")
     sub.add_parser("hibernate", help="hibernate the game machine")
     sub.add_parser("wake", help="wake the game machine")
     return parser
@@ -68,6 +76,15 @@ async def run(args: argparse.Namespace) -> None:
         print(json.dumps(await controller.fork(args.name, args.worker), indent=2))
     elif args.command == "promote":
         print(json.dumps(await controller.promote(args.port, args.machine), indent=2))
+    elif args.command == "cutover":
+        result = await controller.cutover(
+            args.fork,
+            args.public_host,
+            args.public_port,
+            args.dashboard,
+            hibernate_old=args.hibernate_old,
+        )
+        print(json.dumps(result, indent=2))
     elif args.command == "hibernate":
         info = await controller.hibernate()
         print(json.dumps(info.__dict__, indent=2))

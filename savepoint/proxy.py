@@ -6,6 +6,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from .minecraft import MAX_PACKET, parse_handshake, ping_response, status_response
+
 
 class Backend(Protocol):
     async def phase(self) -> str: ...
@@ -103,11 +105,68 @@ class GameProxy:
     def set_target(self, host: str, port: int) -> None:
         self.stats.target = (host, port)
 
+    async def _read_frame(
+        self, reader: asyncio.StreamReader
+    ) -> tuple[bytes, bytes] | None:
+        length = 0
+        shift = 0
+        prefix = bytearray()
+        for _ in range(5):
+            byte = await reader.readexactly(1)
+            prefix.extend(byte)
+            value = byte[0]
+            length |= (value & 0x7F) << shift
+            if not value & 0x80:
+                break
+            shift += 7
+        else:
+            return None
+        if length < 0 or length > MAX_PACKET:
+            return None
+        data = await reader.readexactly(length)
+        return bytes(prefix) + data, data
+
+    async def _serve_status(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        try:
+            request = await asyncio.wait_for(self._read_frame(reader), timeout=2.0)
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError):
+            return
+        if request is None or not request[1] or request[1][0] != 0x00:
+            return
+        phase = await self._phase()
+        online = max(0, self.stats.active - 1)
+        if phase in ("running", "moving"):
+            description = "§bSavepoint§r\n§7Online. Join to play."
+        else:
+            description = "§bSavepoint§r\n§7Sleeping. Join to wake."
+        writer.write(status_response(description, online))
+        await writer.drain()
+        try:
+            ping = await asyncio.wait_for(self._read_frame(reader), timeout=2.0)
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError):
+            return
+        if ping is not None and ping[1] and ping[1][0] == 0x01 and len(ping[1]) >= 9:
+            writer.write(ping_response(ping[1][1:9]))
+            await writer.drain()
+
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.stats.active += 1
         self.stats.total += 1
         self.stats.last_activity = time.monotonic()
         try:
+            first = None
+            try:
+                first = await asyncio.wait_for(self._read_frame(reader), timeout=0.5)
+            except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError):
+                first = None
+            if first is not None:
+                frame_bytes, data = first
+                handshake = parse_handshake(data)
+                if handshake is not None and handshake.next_state == 1:
+                    await self._serve_status(reader, writer)
+                    return
             try:
                 await self._ensure_awake()
             except Exception as error:
@@ -119,6 +178,9 @@ class GameProxy:
             except (OSError, asyncio.TimeoutError):
                 self._event("connect-error", f"{host}:{port}")
                 return
+            if first is not None:
+                backend_writer.write(first[0])
+                await backend_writer.drain()
             await self._pipe(reader, writer, backend_reader, backend_writer)
         finally:
             self.stats.active -= 1

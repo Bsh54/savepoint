@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 import virtax
-from savepoint.controller import Savepoint, summarise
+from savepoint.controller import Savepoint, parse_players, summarise
 
 
 class FakeDisk:
@@ -81,7 +81,21 @@ class FakeMachines:
         return list(self.parent.machines)
 
     async def get(self, machine):
-        return SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc", moving=None, called_off=None)
+        return SimpleNamespace(
+            id=machine,
+            phase="running",
+            on="worker-1",
+            name="mc",
+            moving=None,
+            called_off=None,
+            shape=SimpleNamespace(
+                devices=(
+                    virtax.NetDevice(
+                        network="net_1", name="eth0", address="10.64.0.3"
+                    ),
+                )
+            ),
+        )
 
     async def remove(self, machine, *, disks=None):
         self.parent.removed.append(machine)
@@ -248,3 +262,56 @@ def test_summarise_gives_median_and_p95():
     assert stats["runs"] == 5
     assert stats["median_ms"] == 30
     assert stats["p95_ms"] == 50
+
+
+def test_parse_players():
+    assert parse_players("There are 2 of a max of 20 players online: alice, bob") == [
+        "alice",
+        "bob",
+    ]
+    assert parse_players("There are 0 of a max of 20 players online:") == []
+    assert parse_players("") == []
+
+
+async def test_address_reads_the_network_address():
+    controller, fake = make()
+    assert await controller.address("mch_2") == "10.64.0.3"
+
+
+async def test_cutover_switches_the_target_and_transfers_players():
+    controller, fake = make()
+    seen = {}
+
+    async def fake_set_target(dashboard, host, port):
+        seen["target"] = (dashboard, host, port)
+        return {"target": {"host": host, "port": port}}
+
+    async def fake_exec(command, machine=None):
+        seen.setdefault("commands", []).append(list(command))
+        if command[:2] == ["rcon-cli", "list"]:
+            return {
+                "code": 0,
+                "out": "There are 2 of a max of 20 players online: alice, bob",
+            }
+        return {"code": 0, "out": "Transferred 2 players"}
+
+    controller._set_target = fake_set_target
+    controller.exec = fake_exec
+    result = await controller.cutover("mch_2", "play.example.com", 25565, "http://dash")
+    assert seen["target"] == ("http://dash", "10.64.0.3", 25565)
+    assert result["players"] == ["alice", "bob"]
+    assert seen["commands"][1] == [
+        "rcon-cli",
+        "transfer",
+        "play.example.com",
+        "25565",
+        "@a",
+    ]
+    assert result["transfer"] == "Transferred 2 players"
+
+
+async def test_cutover_refuses_a_fork_that_is_not_running():
+    controller, fake = make()
+    fake.machine.get = lambda machine: _not_running()
+    with pytest.raises(RuntimeError):
+        await controller.cutover("mch_2", "play.example.com", 25565, "http://dash")

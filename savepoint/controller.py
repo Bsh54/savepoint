@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import time
 from dataclasses import dataclass
 
@@ -38,6 +39,16 @@ def outcome_of(arrival) -> dict:
     if isinstance(arrival, virtax.Overtaken):
         return {"outcome": "overtaken", "why": None}
     return {"outcome": "arrived", "why": None}
+
+
+def parse_players(text: str) -> list[str]:
+    marker = "players online:"
+    if marker not in text:
+        return []
+    tail = text.split(marker, 1)[1].strip()
+    if not tail:
+        return []
+    return [name.strip() for name in tail.split(",") if name.strip()]
 
 
 class Savepoint:
@@ -154,6 +165,60 @@ class Savepoint:
             "port": str(port.id),
             "to": {"machine": str(target.machine), "net": target.net, "port": target.port} if target else None,
         }
+
+    async def address(self, machine: str | None = None) -> str:
+        placed = await self.client.machine.get(machine or self.machine)
+        for device in placed.shape.devices:
+            if isinstance(device, virtax.NetDevice) and getattr(device, "address", None):
+                return device.address
+        raise RuntimeError("the machine has no network address")
+
+    async def _set_target(self, dashboard: str, host: str, port: int) -> dict:
+        import urllib.parse
+        import urllib.request
+
+        url = f"{dashboard.rstrip('/')}/api/target?host={urllib.parse.quote(host)}&port={port}"
+
+        def call() -> dict:
+            request = urllib.request.Request(url, method="POST")
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode())
+
+        return await asyncio.to_thread(call)
+
+    async def cutover(
+        self,
+        fork: str,
+        public_host: str,
+        public_port: int,
+        dashboard: str,
+        *,
+        hibernate_old: bool = False,
+    ) -> dict:
+        placed = await self.client.machine.get(fork)
+        if str(placed.phase) != "running":
+            raise RuntimeError(f"the fork {fork} is {placed.phase}, not running")
+        address = await self.address(fork)
+        target = await self._set_target(dashboard, address, self.port)
+        listed = await self.exec(["rcon-cli", "list"])
+        players = parse_players(listed["out"])
+        transfer = await self.exec(
+            ["rcon-cli", "transfer", public_host, str(public_port), "@a"]
+        )
+        result = {
+            "fork": fork,
+            "address": address,
+            "target": target,
+            "players": players,
+            "transfer": transfer["out"].strip(),
+        }
+        if hibernate_old:
+            await asyncio.sleep(2)
+            after = await self.exec(["rcon-cli", "list"])
+            if not parse_players(after["out"]):
+                await self.hibernate()
+                result["hibernated"] = True
+        return result
 
     async def _move_progress(self):
         held = None

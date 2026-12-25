@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
+from savepoint.minecraft import PacketReader, encode_varint, frame
 from savepoint.proxy import GameProxy
 
 
@@ -193,6 +195,87 @@ async def test_connection_starts_a_stopped_machine():
         assert backend.starts == 1
         assert backend.wakes == 0
     finally:
+        await proxy.stop()
+        echo.close()
+        await echo.wait_closed()
+
+
+def handshake_data(
+    next_state: int = 1, protocol: int = 772, host: str = "localhost", port: int = 25565
+) -> bytes:
+    host_bytes = host.encode()
+    return (
+        b"\x00"
+        + encode_varint(protocol)
+        + encode_varint(len(host_bytes))
+        + host_bytes
+        + port.to_bytes(2, "big")
+        + encode_varint(next_state)
+    )
+
+
+async def read_frame(reader):
+    length = 0
+    shift = 0
+    for _ in range(5):
+        byte = await reader.readexactly(1)
+        length |= (byte[0] & 0x7F) << shift
+        if not byte[0] & 0x80:
+            break
+        shift += 7
+    return await reader.readexactly(length)
+
+
+async def test_status_request_does_not_wake_the_machine():
+    backend = FakeBackend("hibernated")
+    echo, echo_port = await echo_server(b"OK")
+    proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=60)
+    await proxy.start()
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+        writer.write(frame(handshake_data(1)))
+        writer.write(frame(b"\x00"))
+        await writer.drain()
+        status = await read_frame(reader)
+        packet = PacketReader(status)
+        assert packet.varint() == 0x00
+        payload = json.loads(packet.string())
+        assert "Sleeping" in payload["description"]["text"]
+        assert payload["players"]["online"] == 0
+        assert backend.wakes == 0
+        writer.write(frame(b"\x01" + b"12345678"))
+        await writer.drain()
+        pong = await read_frame(reader)
+        assert pong == b"\x01" + b"12345678"
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        await proxy.stop()
+        echo.close()
+        await echo.wait_closed()
+
+
+async def test_login_handshake_wakes_and_forwards_the_handshake():
+    backend = FakeBackend("hibernated")
+    echo, echo_port = await echo_server(b"BANNER:")
+    proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=60)
+    await proxy.start()
+    writer = None
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+        writer.write(frame(handshake_data(2)))
+        writer.write(frame(b"\x00" + encode_varint(3) + b"bot"))
+        await writer.drain()
+        assert await reader.readexactly(7) == b"BANNER:"
+        echoed_handshake = await read_frame(reader)
+        assert echoed_handshake == handshake_data(2)
+        echoed_login = await read_frame(reader)
+        assert echoed_login == b"\x00" + encode_varint(3) + b"bot"
+        assert backend.wakes == 1
+    finally:
+        if writer is not None:
+            writer.close()
+            await writer.wait_closed()
         await proxy.stop()
         echo.close()
         await echo.wait_closed()
