@@ -167,3 +167,19 @@ Le proxy écoute sur `10.64.0.4:25565` et `10.64.0.4:8080`. Les ports d'ingress 
 **Le test avec le proxy dans virtax**
 
 Cinq bots par `savepoint-shadrak-02.boxd.sh:51879`, puis `savepoint move --worker worker-0` : `move_ms` 9252,4, `held_still_ms` 101,0, `outcome` arrived, zéro `socketClosed`, ping 24 à 53 ms, positions stables. La machine de jeu est passée de worker-1 à worker-0 ; le proxy est resté sur worker-0 ; les bots sont restés connectés. Le dashboard public a suivi la phase et le worker.
+
+## Répondeur de statut et bascule sans reconnexion (25 décembre 2026)
+
+**Le ping du serveur ne réveille pas la machine**
+
+Le proxy lit la première trame Minecraft. Une requête de statut (handshake next_state 1) reçoit une réponse locale : `§bSavepoint§r | §7Sleeping. Join to wake.`, 0 joueur, protocole 772, et le ping est renvoyé tel quel. La machine reste `hibernated` et le compteur `wakes` reste à 0. Une connexion de login (next_state 2) réveille la machine : 3222,3 ms, puis le bot spawn.
+
+**La bascule vers le fork sans reconnexion**
+
+Deux bots sur la machine de jeu, puis `savepoint cutover --fork mch_ca1e9d677f3a1c167ae3 --public-host savepoint-shadrak-02.boxd.sh --public-port 51879 --dashboard http://savepoint-shadrak-02.boxd.sh:56218 --hibernate-old` : la cible du proxy passe sur `10.64.0.3`, l'ancien serveur exécute `transfer savepoint-shadrak-02.boxd.sh 51879 @a` (« Transferring 2 players »), les deux bots reçoivent le paquet `transfer`, se reconnectent à la même adresse publique et spawnent sur le fork. Résumé : `SUMMARY transferred=2 spawned=5 socketClosed=0`. L'ancienne machine est hibernée.
+
+Le fork a dû recevoir `accepts-transfers=true` dans `/data/server.properties` et `connection-throttle: 0` dans `/data/bukkit.yml` (il avait hérité de 4000, ce qui éjectait le deuxième bot).
+
+**Une course corrigée dans le proxy**
+
+La boucle d'inactivité pouvait hiberner la machine au moment où une nouvelle connexion arrivait : le compteur `active` n'était incrémenté qu'au démarrage de la coroutine. Le callback d'acceptation l'incrémente maintenant tout de suite, et `_connect_backend` revérifie la phase tant que le port du jeu n'est pas ouvert. 29 tests unitaires passent, et la CI les lance à chaque push.
