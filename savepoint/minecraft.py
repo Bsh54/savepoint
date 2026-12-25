@@ -116,8 +116,13 @@ def ping_response(payload: bytes) -> bytes:
 
 
 def time_packet(age: int = 1000, time_of_day: int = 1000, tick_day_time: bool = False) -> bytes:
-    """A clientbound update_time packet, to keep a client's read timeout from firing while the server is frozen."""
+    """A clientbound update_time packet, to keep a client's read timeout from firing while the server is frozen.
+
+    It is written the way a compressed connection carries a packet: a data length of zero
+    means the payload that follows is not compressed.
+    """
     import struct
 
-    body = b"\x6a" + struct.pack(">qqB", age, time_of_day, 1 if tick_day_time else 0)
+    payload = b"\x6a" + struct.pack(">qqB", age, time_of_day, 1 if tick_day_time else 0)
+    body = b"\x00" + payload
     return bytes([len(body)]) + body

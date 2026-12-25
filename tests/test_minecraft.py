@@ -71,5 +71,6 @@ def test_ping_response_echoes_the_payload():
 def test_time_packet_is_a_well_formed_update_time():
     packet = time_packet()
     assert packet[0] == len(packet) - 1
-    assert packet[1] == 0x6A
-    assert len(packet) == 19
+    assert packet[1] == 0x00
+    assert packet[2] == 0x6A
+    assert len(packet) == 20
