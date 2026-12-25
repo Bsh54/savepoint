@@ -81,6 +81,10 @@ savepoint wake
 - The public entry is the boxd proxy on the worker host in front of the proxy machine. The virtax ingress port `prt_da8af185719f47e4fc58` (10.49.6.73:32076) is allocated, but the ingress TCP listener did not open in the two-worker layout.
 - The single-node test, with a local file pool, woke in 549 ms and forked in 2.4 s. The two-worker cluster uses an R2 bucket pool, which is slower.
 
+## What is new
+
+Savepoint was written during the virtax holiday hackathon, 21 December 2026 to 2 January 2027. The proxy, controller, dashboard, CLI, tests, game image, bots and docs are new work from that period. It adapts patterns from other virtax hackathon entries, credited in `NOTICE` and `docs/12-reuse.md`; the code is ours.
+
 ## Built on the shoulders of
 
 Savepoint adapts patterns proven by other virtax hackathon entries: forkyard (fork retry, rollback, outcome-unknown lookup), branchbox (fork, rollback, TTL reaper), vxpg (wake-on-connect proxy, guest hooks), holdfast (TCP connections that survive hibernation), understudy (the 64-layer merge patch), tally (idle detection, metrics), warmfork (warm templates) and multiverse (TCP-preserving fork). See `NOTICE` and `docs/12-reuse.md`.
