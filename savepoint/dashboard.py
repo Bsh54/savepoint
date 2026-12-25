@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -13,6 +14,7 @@ INDEX = Path(__file__).with_name("index.html")
 
 def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI:
     app = FastAPI(title="Savepoint")
+    move_task: asyncio.Task | None = None
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> str:
@@ -36,19 +38,35 @@ def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI
 
     @app.post("/api/move")
     async def move(worker: str | None = None) -> dict:
+        nonlocal move_task
         if proxy is not None:
             proxy.touch()
-            info = await controller.info()
-            if info.phase == "hibernated":
-                await controller.wake()
-                await proxy.wait_ready()
-            elif info.phase == "stopped":
-                await controller.start()
-                await proxy.wait_ready()
-            elif info.phase == "paused":
-                await controller.resume()
-                await proxy.wait_ready()
-        return await controller.move(worker)
+        if move_task is not None and not move_task.done():
+            return {"started": False, "running": True}
+
+        async def run() -> None:
+            try:
+                if proxy is not None:
+                    info = await controller.info()
+                    if info.phase == "hibernated":
+                        await controller.wake()
+                        await proxy.wait_ready()
+                    elif info.phase == "stopped":
+                        await controller.start()
+                        await proxy.wait_ready()
+                    elif info.phase == "paused":
+                        await controller.resume()
+                        await proxy.wait_ready()
+                for attempt in range(3):
+                    result = await controller.move(worker)
+                    if result.get("outcome") != "called-off" or attempt == 2:
+                        break
+                    await asyncio.sleep(2.0)
+            except Exception as error:
+                controller.last_move = {"outcome": "error", "why": str(error)}
+
+        move_task = asyncio.create_task(run())
+        return {"started": True}
 
     @app.post("/api/capture")
     async def capture(name: str | None = None) -> dict:
