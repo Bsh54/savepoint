@@ -279,3 +279,21 @@ async def test_login_handshake_wakes_and_forwards_the_handshake():
         await proxy.stop()
         echo.close()
         await echo.wait_closed()
+
+
+async def test_raw_tcp_keeps_the_first_bytes():
+    backend = FakeBackend("running")
+    echo, echo_port = await echo_server(b"")
+    proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=60)
+    await proxy.start()
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy.port)
+        writer.write(b"hello")
+        await writer.drain()
+        assert await reader.readexactly(5) == b"hello"
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        await proxy.stop()
+        echo.close()
+        await echo.wait_closed()

@@ -22,6 +22,7 @@ class Backend(Protocol):
 @dataclass
 class ProxyStats:
     active: int = 0
+    players: int = 0
     total: int = 0
     wakes: int = 0
     hibernations: int = 0
@@ -36,6 +37,7 @@ class ProxyStats:
     def as_dict(self) -> dict:
         return {
             "active": self.active,
+            "players": self.players,
             "total": self.total,
             "wakes": self.wakes,
             "hibernations": self.hibernations,
@@ -73,6 +75,7 @@ class GameProxy:
         self.stats = ProxyStats(target=tuple(target))
         self._server: asyncio.AbstractServer | None = None
         self._idle_task: asyncio.Task | None = None
+        self._tasks: set[asyncio.Task] = set()
         self._wake_lock = asyncio.Lock()
         self._stopping = False
 
@@ -96,7 +99,14 @@ class GameProxy:
         self.stats.active += 1
         self.stats.total += 1
         self.stats.last_activity = time.monotonic()
-        asyncio.create_task(self._handle(reader, writer))
+        task = asyncio.create_task(self._handle(reader, writer))
+        self._tasks.add(task)
+        task.add_done_callback(self._done)
+
+    def _done(self, task: asyncio.Task) -> None:
+        self._tasks.discard(task)
+        with contextlib.suppress(Exception):
+            task.result()
 
     async def stop(self) -> None:
         self._stopping = True
@@ -113,12 +123,15 @@ class GameProxy:
 
     async def _read_frame(
         self, reader: asyncio.StreamReader
-    ) -> tuple[bytes, bytes] | None:
+    ) -> tuple[bytes, bytes | None] | None:
         length = 0
         shift = 0
         prefix = bytearray()
         for _ in range(5):
-            byte = await reader.readexactly(1)
+            try:
+                byte = await asyncio.wait_for(reader.readexactly(1), timeout=0.5)
+            except asyncio.TimeoutError:
+                return (bytes(prefix), None) if prefix else None
             prefix.extend(byte)
             value = byte[0]
             length |= (value & 0x7F) << shift
@@ -126,10 +139,13 @@ class GameProxy:
                 break
             shift += 7
         else:
-            return None
+            return bytes(prefix), None
         if length < 0 or length > MAX_PACKET:
-            return None
-        data = await reader.readexactly(length)
+            return bytes(prefix), None
+        try:
+            data = await asyncio.wait_for(reader.readexactly(length), timeout=0.5)
+        except asyncio.TimeoutError:
+            return bytes(prefix), None
         return bytes(prefix) + data, data
 
     async def _serve_status(
@@ -142,7 +158,7 @@ class GameProxy:
         if request is None or not request[1] or request[1][0] != 0x00:
             return
         phase = await self._phase()
-        online = max(0, self.stats.active - 1)
+        online = self.stats.players
         if phase in ("running", "moving"):
             description = "§bSavepoint§r\n§7Online. Join to play."
         else:
@@ -158,18 +174,22 @@ class GameProxy:
             await writer.drain()
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        is_player = False
         try:
             first = None
             try:
-                first = await asyncio.wait_for(self._read_frame(reader), timeout=0.5)
-            except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError):
+                first = await self._read_frame(reader)
+            except (asyncio.IncompleteReadError, OSError):
                 first = None
-            if first is not None:
+            if first is not None and first[1] is not None:
                 frame_bytes, data = first
+                assert data is not None
                 handshake = parse_handshake(data)
                 if handshake is not None and handshake.next_state == 1:
                     await self._serve_status(reader, writer)
                     return
+            is_player = True
+            self.stats.players += 1
             try:
                 await self._ensure_awake()
             except Exception as error:
@@ -186,6 +206,8 @@ class GameProxy:
                 await backend_writer.drain()
             await self._pipe(reader, writer, backend_reader, backend_writer)
         finally:
+            if is_player:
+                self.stats.players -= 1
             self.stats.active -= 1
             self.stats.last_activity = time.monotonic()
             with contextlib.suppress(Exception):

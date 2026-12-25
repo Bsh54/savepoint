@@ -182,4 +182,4 @@ Le fork a dû recevoir `accepts-transfers=true` dans `/data/server.properties` e
 
 **Une course corrigée dans le proxy**
 
-La boucle d'inactivité pouvait hiberner la machine au moment où une nouvelle connexion arrivait : le compteur `active` n'était incrémenté qu'au démarrage de la coroutine. Le callback d'acceptation l'incrémente maintenant tout de suite, et `_connect_backend` revérifie la phase tant que le port du jeu n'est pas ouvert. 29 tests unitaires passent, et la CI les lance à chaque push.
+La boucle d'inactivité pouvait hiberner la machine au moment où une nouvelle connexion arrivait : le compteur `active` n'était incrémenté qu'au démarrage de la coroutine. Le callback d'acceptation l'incrémente maintenant tout de suite, et `_connect_backend` revérifie la phase tant que le port du jeu n'est pas ouvert. 30 tests unitaires passent, et la CI les lance à chaque push.
