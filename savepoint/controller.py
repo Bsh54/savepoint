@@ -189,7 +189,9 @@ class Savepoint:
         url = f"{dashboard.rstrip('/')}/api/target?host={urllib.parse.quote(host)}&port={port}"
 
         def call() -> dict:
-            request = urllib.request.Request(url, method="POST")
+            request = urllib.request.Request(
+                url, method="POST", headers={"User-Agent": "savepoint/1.0", "Accept": "application/json"}
+            )
             with urllib.request.urlopen(request, timeout=10) as response:
                 return json.loads(response.read().decode())
 

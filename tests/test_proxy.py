@@ -295,7 +295,7 @@ async def test_status_request_does_not_wake_the_machine():
 
 async def test_login_handshake_wakes_and_forwards_the_handshake():
     backend = FakeBackend("hibernated")
-    echo, echo_port = await echo_server(b"BANNER:")
+    echo, echo_port = await echo_server(frame(b"BANNER:"))
     proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=60)
     await proxy.start()
     writer = None
@@ -304,7 +304,7 @@ async def test_login_handshake_wakes_and_forwards_the_handshake():
         writer.write(frame(handshake_data(2)))
         writer.write(frame(b"\x00" + encode_varint(3) + b"bot"))
         await writer.drain()
-        assert await reader.readexactly(7) == b"BANNER:"
+        assert await read_frame(reader) == b"BANNER:"
         echoed_handshake = await read_frame(reader)
         assert echoed_handshake == handshake_data(2)
         echoed_login = await read_frame(reader)

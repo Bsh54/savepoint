@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from .minecraft import MAX_PACKET, parse_handshake, ping_response, status_response, time_packet
+from .minecraft import MAX_PACKET, decode_varint, parse_handshake, ping_response, status_response, time_packet
 
 
 class Backend(Protocol):
@@ -211,6 +211,7 @@ class GameProxy:
                 first = await self._read_frame(reader)
             except (asyncio.IncompleteReadError, OSError):
                 first = None
+            framed = False
             if first is not None and first[1] is not None:
                 frame_bytes, data = first
                 assert data is not None
@@ -218,6 +219,7 @@ class GameProxy:
                 if handshake is not None and handshake.next_state == 1:
                     await self._serve_status(reader, writer)
                     return
+                framed = handshake is not None and handshake.next_state == 2
             is_player = True
             self.stats.players += 1
             try:
@@ -234,7 +236,7 @@ class GameProxy:
             if first is not None:
                 backend_writer.write(first[0])
                 await backend_writer.drain()
-            await self._pipe(reader, writer, backend_reader, backend_writer)
+            await self._pipe(reader, writer, backend_reader, backend_writer, framed=framed)
         finally:
             if is_player:
                 self.stats.players -= 1
@@ -306,6 +308,8 @@ class GameProxy:
         client_writer: asyncio.StreamWriter,
         backend_reader: asyncio.StreamReader,
         backend_writer: asyncio.StreamWriter,
+        *,
+        framed: bool = False,
     ) -> None:
         async def up() -> None:
             while True:
@@ -319,15 +323,33 @@ class GameProxy:
             with contextlib.suppress(Exception):
                 backend_writer.write_eof()
 
+        lock = asyncio.Lock()
+
         async def down() -> None:
+            buffer = bytearray()
             while True:
                 data = await backend_reader.read(65536)
                 if not data:
                     break
                 self.stats.bytes_down += len(data)
                 self.stats.last_activity = time.monotonic()
-                client_writer.write(data)
-                await client_writer.drain()
+                if not framed:
+                    client_writer.write(data)
+                    await client_writer.drain()
+                    continue
+                buffer.extend(data)
+                while True:
+                    try:
+                        length, used = decode_varint(bytes(buffer))
+                    except ValueError:
+                        break
+                    if len(buffer) < used + length:
+                        break
+                    packet = bytes(buffer[: used + length])
+                    del buffer[: used + length]
+                    async with lock:
+                        client_writer.write(packet)
+                        await client_writer.drain()
             with contextlib.suppress(Exception):
                 client_writer.write_eof()
 
@@ -338,9 +360,10 @@ class GameProxy:
                 if self.stats.state != "moving" or time.monotonic() - last < 8.0:
                     continue
                 last = time.monotonic()
-                with contextlib.suppress(Exception):
-                    client_writer.write(time_packet())
-                    await client_writer.drain()
+                async with lock:
+                    with contextlib.suppress(Exception):
+                        client_writer.write(time_packet())
+                        await client_writer.drain()
 
         up_task = asyncio.create_task(up())
         down_task = asyncio.create_task(down())
