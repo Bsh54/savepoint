@@ -98,8 +98,8 @@ savepoint wake
 - Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `resume`, `capture`, `fork`, `promote`, `cutover`), with `Arrived`, `CalledOff` and `Overtaken` handled, transitions waited out, and `exec` through the SDK.
 - Dashboard: implemented (FastAPI plus a single HTML page), live at https://play.shadrakbessanh.me/.
 - Public server: `mc.shadrakbessanh.me:25565`, Minecraft Java 1.21.8. The VPS forwards TCP 25565 to the boxd port in front of the proxy machine; nginx serves the dashboard over HTTPS.
-- Verified with the official Minecraft Java 1.21.8 client (offline mode, Xvfb and llvmpipe): 3 official clients at once, RCON 3/20, move 16.5 s, zero disconnects.
-- Verified with 20 players (3 official clients and 17 mineflayer bots): RCON 20/20, move 20.1 s, zero disconnects. With the cap at 20, the 21st player was kicked with `multiplayer.disconnect.server_full`; the cap is now 50.
+- Verified with the official Minecraft Java 1.21.8 client (offline mode, Xvfb and llvmpipe): 3 official clients at once, RCON 3 players, move 16.5 s, zero disconnects.
+- Verified with 20 players (3 official clients and 17 mineflayer bots): RCON 20 players, move 20.1 s, zero disconnects. With the cap at 20, the 21st player was kicked with `multiplayer.disconnect.server_full`; the cap is now 50.
 - Verified fork with 20 players: 12.3 s; earlier fork runs 21.5 s and 26.5 s. Single-node fork 2.4 s.
 - Verified wake through the proxy: 3.9 to 5.2 s; a status ping while hibernated does not wake the machine; hibernate after 20 s idle.
 - Load at 20 players: game machine load 0.41 on 2 CPUs, 496 MiB available of 2 GiB; proxy load 0.00, 385 MiB available of 471 MiB.
