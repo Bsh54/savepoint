@@ -282,12 +282,20 @@ class Savepoint:
         return result
 
     async def hibernate(self) -> MachineInfo:
+        info = await self._settled()
+        if info.phase in {"hibernated", "stopped"}:
+            return info
         arrival = await self.client.machine.hibernate(self.machine, wait=True)
         if isinstance(arrival, virtax.CalledOff):
             raise RuntimeError(f"the hibernation was called off: {arrival.why}")
         return await self.info()
 
     async def wake(self) -> MachineInfo:
+        info = await self._settled()
+        if info.phase == "running":
+            return info
+        if info.phase == "paused":
+            return await self.resume()
         arrival = await self.client.machine.wake(self.machine, wait=True)
         if isinstance(arrival, virtax.CalledOff):
             raise RuntimeError(f"the wake was called off: {arrival.why}")

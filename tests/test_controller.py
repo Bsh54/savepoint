@@ -112,6 +112,8 @@ class FakeMachines:
         return EmptyStream()
 
     async def hibernate(self, machine, *, wait=False):
+        self.parent.hibernated += 1
+        self.parent.phase = "hibernated"
         return virtax.Arrived(machine=SimpleNamespace(id=machine, phase="hibernated", on=None, name="mc"))
 
     async def wake(self, machine, *, wait=False):
@@ -167,6 +169,7 @@ class FakeClient:
         self.resumed = 0
         self.woke = 0
         self.started = 0
+        self.hibernated = 0
         self.created = []
         self.copied = []
         self.removed = []
@@ -264,6 +267,21 @@ async def test_move_wakes_a_hibernated_machine():
     result = await controller.move("worker-2")
     assert fake.woke == 1
     assert result["outcome"] == "arrived"
+
+
+async def test_hibernate_is_idempotent():
+    controller, fake = make()
+    fake.phase = "hibernated"
+    info = await controller.hibernate()
+    assert info.phase == "hibernated"
+    assert fake.hibernated == 0
+
+
+async def test_wake_is_idempotent_on_running():
+    controller, fake = make()
+    info = await controller.wake()
+    assert info.phase == "running"
+    assert fake.woke == 0
 
 
 async def test_move_reports_called_off():
