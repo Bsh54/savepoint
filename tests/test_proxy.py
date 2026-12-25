@@ -112,6 +112,14 @@ async def test_idle_proxy_hibernates_the_machine():
         await echo.wait_closed()
 
 
+async def test_touch_postpones_the_idle_deadline():
+    backend = FakeBackend("running")
+    proxy = GameProxy(backend, ("127.0.0.1", 1), listen_port=0, idle_seconds=60)
+    proxy.stats.last_activity = 0.0
+    proxy.touch()
+    assert proxy.stats.last_activity > 0.0
+
+
 async def test_target_switch_sends_new_connections_to_the_new_machine():
     backend = FakeBackend("running")
     first, first_port = await echo_server(b"ONE:")

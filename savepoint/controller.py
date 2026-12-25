@@ -253,21 +253,28 @@ class Savepoint:
 
     async def move(self, worker: str | None = None, held_still_at_most=None) -> dict:
         started = time.monotonic()
-        info = await self._settled()
-        if info.phase == "hibernated":
-            await self.wake()
-        elif info.phase == "paused":
-            await self.resume()
-        elif info.phase == "stopped":
-            await self.start()
-        progress = asyncio.create_task(self._move_progress())
-        await asyncio.sleep(0.5)
-        try:
-            arrival = await self.client.machine.move(
-                self.machine, to=worker, held_still_at_most=held_still_at_most, wait=True
-            )
-        finally:
+        for attempt in range(4):
+            info = await self._settled()
+            if info.phase == "hibernated":
+                await self.wake()
+            elif info.phase == "paused":
+                await self.resume()
+            elif info.phase == "stopped":
+                await self.start()
+            progress = asyncio.create_task(self._move_progress())
+            await asyncio.sleep(0.5)
+            try:
+                arrival = await self.client.machine.move(
+                    self.machine, to=worker, held_still_at_most=held_still_at_most, wait=True
+                )
+            except virtax.Conflict:
+                await self._finish_progress(progress)
+                if attempt == 3:
+                    raise
+                await asyncio.sleep(0.5)
+                continue
             held = await self._finish_progress(progress)
+            break
         placed = arrival.machine
         result = {
             "machine": str(placed.id),

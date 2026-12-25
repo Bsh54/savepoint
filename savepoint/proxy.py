@@ -84,6 +84,10 @@ class GameProxy:
         if len(self.stats.events) > 200:
             del self.stats.events[:-200]
 
+    def touch(self) -> None:
+        """Push the idle deadline back, so an action started now is not hibernated under it."""
+        self.stats.last_activity = time.monotonic()
+
     @property
     def port(self) -> int:
         if self._server and self._server.sockets:

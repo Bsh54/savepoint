@@ -101,6 +101,9 @@ class FakeMachines:
         self.parent.removed.append(machine)
 
     async def move(self, machine, *, to=None, held_still_at_most=None, wait=False):
+        if self.parent.move_conflicts > 0:
+            self.parent.move_conflicts -= 1
+            raise virtax.Conflict(object(), "the machine is changing phase")
         placed = SimpleNamespace(id=machine, phase="running", on=to, name="mc")
         if self.parent.move_outcome == "called-off":
             return virtax.CalledOff(machine=placed, doing="move", why="too slow")
@@ -165,6 +168,7 @@ class FakeClient:
         self.outcome_unknown = False
         self.fork_outcome = "arrived"
         self.move_outcome = "arrived"
+        self.move_conflicts = 0
         self.phase = "running"
         self.resumed = 0
         self.woke = 0
@@ -251,6 +255,14 @@ async def test_move_reports_arrived():
     assert result["outcome"] == "arrived"
     assert result["worker"] == "worker-2"
     assert controller.last_move == result
+
+
+async def test_move_retries_when_the_machine_changes_phase_under_it():
+    controller, fake = make()
+    fake.move_conflicts = 2
+    result = await controller.move("worker-2")
+    assert result["outcome"] == "arrived"
+    assert fake.move_conflicts == 0
 
 
 async def test_move_resumes_a_paused_machine():

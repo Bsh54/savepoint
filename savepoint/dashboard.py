@@ -36,6 +36,8 @@ def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI
 
     @app.post("/api/move")
     async def move(worker: str | None = None) -> dict:
+        if proxy is not None:
+            proxy.touch()
         return await controller.move(worker)
 
     @app.post("/api/capture")
