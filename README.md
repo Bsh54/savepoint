@@ -78,36 +78,47 @@ savepoint move --worker worker-1
 savepoint capture --name before-mod
 savepoint fork --name mod-test --worker worker-0
 savepoint promote --port prt_... --machine mch_...
-savepoint cutover --fork mch_... --public-host play.example.com --public-port 25565 --dashboard http://127.0.0.1:8080
+savepoint cutover --fork mch_... --public-host mc.shadrakbessanh.me --public-port 25565 --dashboard http://127.0.0.1:8080
 savepoint hibernate
 savepoint wake
 ```
 
 ## The demo
 
-1. Ten bots join a Minecraft server. The dashboard shows 20 TPS, worker-1.
-2. `savepoint move --worker worker-2`. The ping graph shows a spike of about 145 ms. No bot disconnects.
-3. The bots leave. The proxy hibernates the server. RAM is freed.
-4. A bot joins. The server list shows "Savepoint - Sleeping. Join to wake." The join wakes the machine; the proxy, a small virtax machine, holds the connection and the bot is in the world.
-5. Capture a point, fork a copy on worker-1, install a mod on the copy, crash it. The live world is untouched.
-6. Fork again, the mod passes, `savepoint cutover` switches the proxy to the fork and runs `/transfer` on the old server. The bots reconnect to the same address and land on the new world; the old machine hibernates.
+1. A real Minecraft Java 1.21.8 client joins `mc.shadrakbessanh.me:25565`. The server list says "Savepoint - Sleeping. Join to wake." The join wakes the machine in about 4 s; the client lands in the world.
+2. More official clients and bots join. The dashboard shows the machine phase, the worker, connected players, wakes, traffic, the last move and the proxy events.
+3. `savepoint move --worker worker-0` (or the dashboard Move button). The machine moves to the other worker while the players stay connected. Measured: 16.5 s with 3 official clients, 20.1 s with 20 players, zero disconnects.
+4. The players leave. After 20 s idle the proxy hibernates the machine. The status ping still answers "Sleeping. Join to wake." and does not wake the machine.
+5. `savepoint capture` then `savepoint fork`: a copy of the world appears on the other worker in about 12 to 26 s. The live world is untouched.
+6. `savepoint cutover` switches the proxy to the fork and runs `/transfer @a` on the old server. The clients reconnect to the same address and land on the new world; the old machine hibernates.
 
 ## Status
 
 - Proxy: implemented and tested (wake coalescing, idle hibernate, target switch, start a stopped machine, Minecraft status responder, login handshake forwarding).
-- Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `capture`, `fork`, `promote`, `cutover`), with `Arrived`, `CalledOff` and `Overtaken` handled and `exec` through the SDK.
-- Dashboard: implemented (FastAPI plus a single HTML page).
-- Verified on a two-worker cluster: Minecraft 1.21.8 in a virtax machine, live move with five bots connected (21.5 s, 145 ms held still, zero disconnects, ping 23 to 29 ms), called-off move handled, target switch to the fork, fork on the other worker (26.5 s), wake through the proxy (2.9 to 4.6 s), hibernate after idle. 31 unit tests pass, CI runs them on every push.
-- Status responder: a server-list ping while hibernated returned "Sleeping. Join to wake." with 0 players and did not wake the machine; a login woke it in 3.2 s.
-- Cutover: two bots on the game machine, `savepoint cutover` switched the proxy to the fork and ran `/transfer`; both bots reconnected to the same public address and spawned on the fork, zero `socketClosed`; the old machine hibernated.
-- The proxy and dashboard run in a virtax machine (1 CPU, 512 MiB, image `ghcr.io/bsh54/savepoint-proxy:latest`) on the same private network as the game machine. With the proxy in a virtax machine, five bots through it and a move from worker-1 to worker-0: 9.3 s, 101 ms held still, zero disconnects, ping 24 to 53 ms.
+- Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `resume`, `capture`, `fork`, `promote`, `cutover`), with `Arrived`, `CalledOff` and `Overtaken` handled, transitions waited out, and `exec` through the SDK.
+- Dashboard: implemented (FastAPI plus a single HTML page), live at https://play.shadrakbessanh.me/.
+- Public server: `mc.shadrakbessanh.me:25565`, Minecraft Java 1.21.8. The VPS forwards TCP 25565 to the boxd port in front of the proxy machine; nginx serves the dashboard over HTTPS.
+- Verified with the official Minecraft Java 1.21.8 client (offline mode, Xvfb and llvmpipe): 3 official clients at once, RCON 3/20, move 16.5 s, zero disconnects.
+- Verified with 20 players (3 official clients and 17 mineflayer bots): RCON 20/20, move 20.1 s, zero disconnects; the 21st player is kicked with `multiplayer.disconnect.server_full`.
+- Verified fork with 20 players: 12.3 s; earlier fork runs 21.5 s and 26.5 s. Single-node fork 2.4 s.
+- Verified wake through the proxy: 3.9 to 5.2 s; a status ping while hibernated does not wake the machine; hibernate after 20 s idle.
+- Load at 20 players: game machine load 0.41 on 2 CPUs, 496 MiB available of 2 GiB; proxy load 0.00, 385 MiB available of 471 MiB.
+- 35 unit tests pass, CI runs them on every push.
 - The public entry is the boxd proxy on the worker host in front of the proxy machine. The virtax ingress port `prt_da8af185719f47e4fc58` (10.49.6.73:32076) is allocated, but the ingress TCP listener did not open in the two-worker layout.
 - The single-node test, with a local file pool, woke in 549 ms and forked in 2.4 s. The two-worker cluster uses an R2 bucket pool, which is slower.
+
+## Limits
+
+- The server's `max-players` is 20; the 21st player is kicked with `multiplayer.disconnect.server_full`. Raise it in `server.properties` to test further.
+- Move time grows with the number of players: 9.4 s with 1 bot, 16.5 s with 3 official clients, 20.1 s with 20 players.
+- The game machine has headroom at 20 players (load 0.41 on 2 CPUs, 496 MiB free of 2 GiB); the proxy is not the bottleneck.
+- A move that virtax calls off (the machine is writing too fast) is reported as `called-off` with the reason; retry once the world settles.
 
 ## Under the hood
 
 - **The proxy peeks at the first frame.** It reads the Minecraft handshake. Next state 1 is a server-list ping: the proxy answers with a status JSON and a ping echo, and never wakes the machine. Next state 2 or 3 is a login or transfer: the proxy wakes the machine, opens the backend connection with retries, forwards the handshake and pipes the rest. A non-Minecraft client falls back to raw TCP.
 - **The move reads the progress stream.** `savepoint move` calls `client.machine.move(..., wait=True)` and reads `client.machine.moving()` in parallel to capture `held_still`. `Arrived`, `CalledOff` and `Overtaken` are reported as they come. A called-off move leaves the machine where it was.
+- **The move waits out transitions.** Before moving, the controller waits for a stable phase, wakes a hibernated machine, resumes a paused one, or starts a stopped one. Hibernate and wake are idempotent, so a second click on the dashboard does not fail.
 - **The fork is transactional.** It captures a point (retrying a conflict), copies every disk of the point, recreates the network devices, creates the machine on the chosen worker, regenerates the machine ID, and rolls back the copies, the point and the machine on failure. If the create outcome is unknown, it finds the machine by label.
 - **The cutover is a target switch plus `/transfer`.** The proxy target moves to the fork's private address, then the old server runs `transfer <public-host> <public-port> @a`. Clients reconnect to the same public address, hit the proxy, and land on the fork. The target fork needs `accepts-transfers=true` in `server.properties`.
 - **The API from a guest.** A guest cannot reach the control API on its private address: its egress NAT only reaches the internet. The proxy uses a public DNS name that points at the VPS, where `socat` forwards to the SSH tunnel to the control. The ingress TCP listener quirk is documented in `docs/13-boxd-test.md`.
