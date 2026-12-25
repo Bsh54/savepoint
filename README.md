@@ -99,19 +99,20 @@ savepoint wake
 - Dashboard: implemented (FastAPI plus a single HTML page), live at https://play.shadrakbessanh.me/.
 - Public server: `mc.shadrakbessanh.me:25565`, Minecraft Java 1.21.8. The VPS forwards TCP 25565 to the boxd port in front of the proxy machine; nginx serves the dashboard over HTTPS.
 - Verified with the official Minecraft Java 1.21.8 client (offline mode, Xvfb and llvmpipe): 3 official clients at once, RCON 3/20, move 16.5 s, zero disconnects.
-- Verified with 20 players (3 official clients and 17 mineflayer bots): RCON 20/20, move 20.1 s, zero disconnects; the 21st player is kicked with `multiplayer.disconnect.server_full`.
+- Verified with 20 players (3 official clients and 17 mineflayer bots): RCON 20/20, move 20.1 s, zero disconnects. With the cap at 20, the 21st player was kicked with `multiplayer.disconnect.server_full`; the cap is now 50.
 - Verified fork with 20 players: 12.3 s; earlier fork runs 21.5 s and 26.5 s. Single-node fork 2.4 s.
 - Verified wake through the proxy: 3.9 to 5.2 s; a status ping while hibernated does not wake the machine; hibernate after 20 s idle.
 - Load at 20 players: game machine load 0.41 on 2 CPUs, 496 MiB available of 2 GiB; proxy load 0.00, 385 MiB available of 471 MiB.
+- Load at 50 bots: game machine load 0.33 on 2 CPUs, 452 MiB available of 2 GiB; the VPS bot host (4 CPUs) was saturated and some bots hit keepalive timeouts.
 - 35 unit tests pass, CI runs them on every push.
 - The public entry is the boxd proxy on the worker host in front of the proxy machine. The virtax ingress port `prt_da8af185719f47e4fc58` (10.49.6.73:32076) is allocated, but the ingress TCP listener did not open in the two-worker layout.
 - The single-node test, with a local file pool, woke in 549 ms and forked in 2.4 s. The two-worker cluster uses an R2 bucket pool, which is slower.
 
 ## Limits
 
-- The server's `max-players` is 20; the 21st player is kicked with `multiplayer.disconnect.server_full`. Raise it in `server.properties` to test further.
+- The server's `max-players` is 50. 50 bots spawned and the server accepted 50; the VPS running the bots (4 CPUs) saturated and some bots hit keepalive timeouts. The game machine stayed at load 0.33 on 2 CPUs with 452 MiB free of 2 GiB, so the server had headroom; the bot host was the bottleneck.
 - Move time grows with the number of players: 9.4 s with 1 bot, 16.5 s with 3 official clients, 20.1 s with 20 players.
-- The game machine has headroom at 20 players (load 0.41 on 2 CPUs, 496 MiB free of 2 GiB); the proxy is not the bottleneck.
+- The game machine has headroom at 20 players (load 0.41 on 2 CPUs, 496 MiB free of 2 GiB) and at 50 bots (load 0.33, 452 MiB free); the proxy is not the bottleneck.
 - A move that virtax calls off (the machine is writing too fast) is reported as `called-off` with the reason; retry once the world settles.
 
 ## Under the hood

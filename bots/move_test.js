@@ -4,13 +4,14 @@ const host = process.env.MC_HOST || '127.0.0.1'
 const port = Number(process.env.MC_PORT || 25565)
 const version = process.env.MC_VERSION || '1.21.8'
 const count = Number(process.env.BOT_COUNT || 5)
+const start = Number(process.env.BOT_START || 0)
 const duration = Number(process.env.BOT_SECONDS || 40)
 
 let disconnects = 0
 let socketClosed = 0
 const bots = []
 
-for (let i = 0; i < count; i++) {
+for (let i = start; i < start + count; i++) {
   const name = `mv${i}`
   const bot = mineflayer.createBot({ host, port, version, username: name, auth: 'offline' })
   bots.push(bot)
