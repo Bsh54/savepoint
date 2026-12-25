@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from .minecraft import MAX_PACKET, parse_handshake, ping_response, status_response
+from .minecraft import MAX_PACKET, parse_handshake, ping_response, status_response, time_packet
 
 
 class Backend(Protocol):
@@ -75,6 +75,7 @@ class GameProxy:
         self.stats = ProxyStats(target=tuple(target))
         self._server: asyncio.AbstractServer | None = None
         self._idle_task: asyncio.Task | None = None
+        self._phase_task: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
         self._wake_lock = asyncio.Lock()
         self._stopping = False
@@ -120,6 +121,7 @@ class GameProxy:
     async def start(self) -> "GameProxy":
         self._server = await asyncio.start_server(self._accept, self.listen_host, self.listen_port)
         self._idle_task = asyncio.create_task(self._idle_loop())
+        self._phase_task = asyncio.create_task(self._phase_watch())
         return self
 
     def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -137,10 +139,11 @@ class GameProxy:
 
     async def stop(self) -> None:
         self._stopping = True
-        if self._idle_task is not None:
-            self._idle_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._idle_task
+        for task in (self._idle_task, self._phase_task):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
@@ -328,9 +331,21 @@ class GameProxy:
             with contextlib.suppress(Exception):
                 client_writer.write_eof()
 
+        async def keepalive() -> None:
+            last = 0.0
+            while True:
+                await asyncio.sleep(1.0)
+                if self.stats.state != "moving" or time.monotonic() - last < 8.0:
+                    continue
+                last = time.monotonic()
+                with contextlib.suppress(Exception):
+                    client_writer.write(time_packet())
+                    await client_writer.drain()
+
         up_task = asyncio.create_task(up())
         down_task = asyncio.create_task(down())
-        _, pending = await asyncio.wait({up_task, down_task}, return_when=asyncio.FIRST_COMPLETED)
+        keep_task = asyncio.create_task(keepalive())
+        _, pending = await asyncio.wait({up_task, down_task, keep_task}, return_when=asyncio.FIRST_COMPLETED)
         for task in pending:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -339,6 +354,12 @@ class GameProxy:
             with contextlib.suppress(Exception):
                 writer.close()
                 await writer.wait_closed()
+
+    async def _phase_watch(self) -> None:
+        while not self._stopping:
+            with contextlib.suppress(Exception):
+                await self._phase()
+            await asyncio.sleep(1.5)
 
     async def _idle_loop(self) -> None:
         while not self._stopping:

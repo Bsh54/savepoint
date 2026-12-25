@@ -10,6 +10,7 @@ from savepoint.minecraft import (
     parse_handshake,
     ping_response,
     status_response,
+    time_packet,
 )
 
 
@@ -65,3 +66,10 @@ def test_ping_response_echoes_the_payload():
     length, offset = decode_varint(packet)
     assert offset + length == len(packet)
     assert packet[offset:] == b"\x01" + b"12345678"
+
+
+def test_time_packet_is_a_well_formed_update_time():
+    packet = time_packet()
+    assert packet[0] == len(packet) - 1
+    assert packet[1] == 0x6A
+    assert len(packet) == 19

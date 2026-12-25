@@ -113,3 +113,11 @@ def status_response(
 
 def ping_response(payload: bytes) -> bytes:
     return frame(b"\x01" + payload[:8])
+
+
+def time_packet(age: int = 1000, time_of_day: int = 1000, tick_day_time: bool = False) -> bytes:
+    """A clientbound update_time packet, to keep a client's read timeout from firing while the server is frozen."""
+    import struct
+
+    body = b"\x6a" + struct.pack(">qqB", age, time_of_day, 1 if tick_day_time else 0)
+    return bytes([len(body)]) + body

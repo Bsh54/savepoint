@@ -8,6 +8,7 @@ const count = Number(process.env.BOT_COUNT || 5)
 const start = Number(process.env.BOT_START || 0)
 const duration = Number(process.env.BOT_SECONDS || 60)
 const tx = Number(process.env.TARGET_X || -567)
+const walkSeconds = Number(process.env.WALK_SECONDS || 15)
 const tz = Number(process.env.TARGET_Z || 274)
 
 let disconnects = 0
@@ -20,9 +21,15 @@ for (let i = start; i < start + count; i++) {
   bots.push(bot)
   let heading = Math.random() * Math.PI * 2
   let nextTurn = 0
+  let walking = true
   bot.on('spawn', () => {
     console.log(`[${name}] spawned at ${bot.entity.position}`)
     bot.setControlState('forward', true)
+    setTimeout(() => {
+      walking = false
+      bot.setControlState('forward', false)
+      bot.setControlState('jump', false)
+    }, walkSeconds * 1000)
   })
   bot.on('end', (reason) => {
     disconnects++
@@ -31,7 +38,7 @@ for (let i = start; i < start + count; i++) {
   })
   bot.on('error', (error) => console.log(`[${name}] error ${error.message}`))
   setInterval(() => {
-    if (!bot.entity) return
+    if (!bot.entity || !walking) return
     const p = bot.entity.position
     const dx = tx - p.x
     const dz = tz - p.z
