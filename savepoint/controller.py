@@ -76,6 +76,15 @@ class Savepoint:
             called_off=called_off,
         )
 
+    async def _settled(self, timeout: float = 15.0) -> MachineInfo:
+        """Wait out a transition (hibernating, waking, pausing, resuming) before acting."""
+        deadline = time.monotonic() + timeout
+        info = await self.info()
+        while info.phase not in {"running", "hibernated", "paused", "stopped"} and time.monotonic() < deadline:
+            await asyncio.sleep(0.2)
+            info = await self.info()
+        return info
+
     async def capture(self, name: str | None = None, *, retries: int = 5):
         for attempt in range(retries):
             try:
@@ -244,9 +253,11 @@ class Savepoint:
 
     async def move(self, worker: str | None = None, held_still_at_most=None) -> dict:
         started = time.monotonic()
-        info = await self.info()
+        info = await self._settled()
         if info.phase == "hibernated":
             await self.wake()
+        elif info.phase == "paused":
+            await self.resume()
         elif info.phase == "stopped":
             await self.start()
         progress = asyncio.create_task(self._move_progress())
@@ -280,6 +291,12 @@ class Savepoint:
         arrival = await self.client.machine.wake(self.machine, wait=True)
         if isinstance(arrival, virtax.CalledOff):
             raise RuntimeError(f"the wake was called off: {arrival.why}")
+        return await self.info()
+
+    async def resume(self) -> MachineInfo:
+        arrival = await self.client.machine.resume(self.machine, wait=True)
+        if isinstance(arrival, virtax.CalledOff):
+            raise RuntimeError(f"the resume was called off: {arrival.why}")
         return await self.info()
 
     async def start(self) -> MachineInfo:

@@ -83,8 +83,8 @@ class FakeMachines:
     async def get(self, machine):
         return SimpleNamespace(
             id=machine,
-            phase="running",
-            on="worker-1",
+            phase=self.parent.phase,
+            on="worker-1" if self.parent.phase == "running" else None,
             name="mc",
             moving=None,
             called_off=None,
@@ -115,6 +115,18 @@ class FakeMachines:
         return virtax.Arrived(machine=SimpleNamespace(id=machine, phase="hibernated", on=None, name="mc"))
 
     async def wake(self, machine, *, wait=False):
+        self.parent.woke += 1
+        self.parent.phase = "running"
+        return virtax.Arrived(machine=SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc"))
+
+    async def resume(self, machine, *, wait=False):
+        self.parent.resumed += 1
+        self.parent.phase = "running"
+        return virtax.Arrived(machine=SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc"))
+
+    async def start(self, machine, *, wait=False):
+        self.parent.started += 1
+        self.parent.phase = "running"
         return virtax.Arrived(machine=SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc"))
 
 
@@ -151,6 +163,10 @@ class FakeClient:
         self.outcome_unknown = False
         self.fork_outcome = "arrived"
         self.move_outcome = "arrived"
+        self.phase = "running"
+        self.resumed = 0
+        self.woke = 0
+        self.started = 0
         self.created = []
         self.copied = []
         self.removed = []
@@ -232,6 +248,22 @@ async def test_move_reports_arrived():
     assert result["outcome"] == "arrived"
     assert result["worker"] == "worker-2"
     assert controller.last_move == result
+
+
+async def test_move_resumes_a_paused_machine():
+    controller, fake = make()
+    fake.phase = "paused"
+    result = await controller.move("worker-2")
+    assert fake.resumed == 1
+    assert result["outcome"] == "arrived"
+
+
+async def test_move_wakes_a_hibernated_machine():
+    controller, fake = make()
+    fake.phase = "hibernated"
+    result = await controller.move("worker-2")
+    assert fake.woke == 1
+    assert result["outcome"] == "arrived"
 
 
 async def test_move_reports_called_off():
