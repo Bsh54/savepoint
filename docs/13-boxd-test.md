@@ -147,3 +147,23 @@ Le proxy pointe sur le fork (`POST /api/target?host=10.64.0.3&port=25565`), un b
 **Tests unitaires**
 
 18 tests passent, dont le réveil partagé, l'hibernation après inactivité, la bascule de cible, le démarrage d'une machine arrêtée, l'attente du port du jeu et le non-hibernation pendant un move.
+
+## Le proxy dans une machine virtax (25 décembre 2026)
+
+Le proxy et le dashboard ne tournent plus sur l'hôte boxd : ils tournent dans une machine virtax de 1 CPU et 512 MiB, sur le même réseau privé que le serveur Minecraft.
+
+- Image : `ghcr.io/bsh54/savepoint-proxy:latest`, construite depuis le `Dockerfile` du dépôt.
+- Disque : `dsk_05c935aa9ee71e7d6362`. Machine : `mch_f318ec91ada3b8f28b8a` (proxy, worker-0, `10.64.0.4`).
+- Commande : `sh -c "VIRTAX_API=virtax.shadrakbessanh.me VIRTAX_API_KEY=... SAVEPOINT_MACHINE=mch_588335e0f5004911951a SAVEPOINT_BACKEND_HOST=10.64.0.2 SAVEPOINT_BACKEND_PORT=25565 SAVEPOINT_LISTEN_PORT=25565 SAVEPOINT_IDLE_SECONDS=20 SAVEPOINT_DASHBOARD_PORT=8080 savepoint dashboard"`. Les arguments de l'image (`savepoint dashboard`) sont ajoutés comme `$0` et `$1` du `sh -c`, sans effet.
+
+**L'API vue depuis un invité**
+
+Un invité ne joint pas l'API sur l'adresse privée du control (`10.49.6.73:7400`) : son trafic sort par le NAT du worker et n'atteint que l'internet (1.1.1.1:443 répond, 10.49.6.73 et 10.47.29.166 non). L'API est donc exposée sur `virtax.shadrakbessanh.me:7400` : enregistrement A en DNS seul vers le VPS `77.216.140.181`, et `socat` sur le VPS qui renvoie vers le tunnel SSH `127.0.0.1:7400` puis le control. Le proxy utilise `VIRTAX_API=virtax.shadrakbessanh.me`.
+
+**L'entrée publique**
+
+Le proxy écoute sur `10.64.0.4:25565` et `10.64.0.4:8080`. Les ports d'ingress virtax `prt_da8af185719f47e4fc58` (`10.49.6.73:32076`) et `prt_4ada7115d8e48e24481d` (`10.49.6.73:31334`) sont alloués, mais l'ingress n'ouvre pas leur écouteur dans ce cluster à deux workers : il journalise `hosts=0 gateways=0 zones=0 machines=3` et ne lie pas les ports. L'entrée publique passe donc par le proxy boxd de l'hôte worker-0 : `savepoint-shadrak-02.boxd.sh:51879` pour le jeu et `savepoint-shadrak-02.boxd.sh:56218` pour le dashboard, avec un `socat` local sur 02 qui renvoie vers `10.64.0.4`.
+
+**Le test avec le proxy dans virtax**
+
+Cinq bots par `savepoint-shadrak-02.boxd.sh:51879`, puis `savepoint move --worker worker-0` : `move_ms` 9252,4, `held_still_ms` 101,0, `outcome` arrived, zéro `socketClosed`, ping 24 à 53 ms, positions stables. La machine de jeu est passée de worker-1 à worker-0 ; le proxy est resté sur worker-0 ; les bots sont restés connectés. Le dashboard public a suivi la phase et le worker.

@@ -4,7 +4,7 @@
 
 A Minecraft server you can move to another machine while ten players are online, put to sleep when it is empty, wake on the next join, and fork to test a mod without touching the live world.
 
-Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 December 2026 to 2 January 2027.
+Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 December 2026 to 2 January 2027. Code: https://github.com/Bsh54/savepoint
 
 ## What it does
 
@@ -67,7 +67,7 @@ savepoint wake
 1. Ten bots join a Minecraft server. The dashboard shows 20 TPS, worker-1.
 2. `savepoint move --worker worker-2`. The ping graph shows a spike of about 145 ms. No bot disconnects.
 3. The bots leave. The proxy hibernates the server. RAM is freed.
-4. A bot joins. The proxy holds its connection, wakes the machine on worker-2, and the bot is in the world.
+4. A bot joins. The proxy, a small virtax machine, holds its connection, wakes the machine on worker-2, and the bot is in the world.
 5. Capture a point, fork a copy on worker-1, install a mod on the copy, crash it. The live world is untouched.
 6. Fork again, the mod passes, promote the copy. The bots reconnect to the new world.
 
@@ -77,6 +77,8 @@ savepoint wake
 - Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `capture`, `fork`, `promote`), with `Arrived`, `CalledOff` and `Overtaken` handled and `exec` through the SDK.
 - Dashboard: implemented (FastAPI plus a single HTML page).
 - Verified on a two-worker cluster: Minecraft 1.21.8 in a virtax machine, live move with five bots connected (21.5 s, 145 ms held still, zero disconnects, ping 23 to 29 ms), called-off move handled, target switch to the fork, fork on the other worker (26.5 s), wake through the proxy (2.9 to 4.6 s), hibernate after idle. 18 unit tests pass.
+- The proxy and dashboard run in a virtax machine (1 CPU, 512 MiB, image `ghcr.io/bsh54/savepoint-proxy:latest`) on the same private network as the game machine. With the proxy in a virtax machine, five bots through it and a move from worker-1 to worker-0: 9.3 s, 101 ms held still, zero disconnects, ping 24 to 53 ms.
+- The public entry is the boxd proxy on the worker host in front of the proxy machine. The virtax ingress port `prt_da8af185719f47e4fc58` (10.49.6.73:32076) is allocated, but the ingress TCP listener did not open in the two-worker layout.
 - The single-node test, with a local file pool, woke in 549 ms and forked in 2.4 s. The two-worker cluster uses an R2 bucket pool, which is slower.
 
 ## Built on the shoulders of
