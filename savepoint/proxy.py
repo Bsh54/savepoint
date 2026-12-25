@@ -62,7 +62,7 @@ class GameProxy:
         listen_port: int = 25565,
         idle_seconds: float = 120.0,
         wake_timeout: float = 30.0,
-        connect_timeout: float = 30.0,
+        connect_timeout: float = 60.0,
         poll_seconds: float = 0.5,
     ) -> None:
         self.backend = backend

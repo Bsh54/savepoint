@@ -50,6 +50,7 @@ async def run(args: argparse.Namespace) -> None:
         listen_port=settings.listen_port,
         idle_seconds=settings.idle_seconds,
         wake_timeout=settings.wake_timeout,
+        connect_timeout=settings.connect_timeout,
         poll_seconds=settings.poll_seconds,
     )
 
