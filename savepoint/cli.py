@@ -69,7 +69,13 @@ async def run(args: argparse.Namespace) -> None:
         info = await controller.info()
         print(json.dumps(info.__dict__, indent=2))
     elif args.command == "move":
-        print(json.dumps(await controller.move(args.worker), indent=2))
+        for attempt in range(3):
+            result = await controller.move(args.worker)
+            print(json.dumps(result, indent=2))
+            if result.get("outcome") != "called-off" or attempt == 2:
+                break
+            print("called off, trying again", flush=True)
+            await asyncio.sleep(2)
     elif args.command == "capture":
         point = await controller.capture(args.name)
         print(json.dumps({"point": str(point.id), "ready": point.ready}, indent=2))
