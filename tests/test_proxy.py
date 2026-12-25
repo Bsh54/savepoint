@@ -120,6 +120,23 @@ async def test_touch_postpones_the_idle_deadline():
     assert proxy.stats.last_activity > 0.0
 
 
+async def test_wait_ready_sees_the_game_port_open():
+    backend = FakeBackend("running")
+    echo, echo_port = await echo_server(b"OK")
+    proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=60)
+    try:
+        assert await proxy.wait_ready(timeout=2.0) is True
+    finally:
+        echo.close()
+        await echo.wait_closed()
+
+
+async def test_wait_ready_gives_up_when_the_port_stays_closed():
+    backend = FakeBackend("running")
+    proxy = GameProxy(backend, ("127.0.0.1", 1), listen_port=0, idle_seconds=60)
+    assert await proxy.wait_ready(timeout=0.6) is False
+
+
 async def test_target_switch_sends_new_connections_to_the_new_machine():
     backend = FakeBackend("running")
     first, first_port = await echo_server(b"ONE:")

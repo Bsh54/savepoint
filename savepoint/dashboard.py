@@ -38,15 +38,29 @@ def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI
     async def move(worker: str | None = None) -> dict:
         if proxy is not None:
             proxy.touch()
+            info = await controller.info()
+            if info.phase == "hibernated":
+                await controller.wake()
+                await proxy.wait_ready()
+            elif info.phase == "stopped":
+                await controller.start()
+                await proxy.wait_ready()
+            elif info.phase == "paused":
+                await controller.resume()
+                await proxy.wait_ready()
         return await controller.move(worker)
 
     @app.post("/api/capture")
     async def capture(name: str | None = None) -> dict:
+        if proxy is not None:
+            proxy.touch()
         point = await controller.capture(name)
         return {"point": str(point.id), "ready": point.ready}
 
     @app.post("/api/fork")
     async def fork(name: str, worker: str | None = None) -> dict:
+        if proxy is not None:
+            proxy.touch()
         return await controller.fork(name, worker)
 
     @app.post("/api/promote")
@@ -60,6 +74,8 @@ def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI
 
     @app.post("/api/wake")
     async def wake() -> dict:
+        if proxy is not None:
+            proxy.touch()
         info = await controller.wake()
         return {"phase": info.phase}
 
