@@ -207,7 +207,7 @@
       <p>Move the live server, capture a point, fork it, or put it to sleep.</p>
     </div>
     <div class="controls">
-      <input id="worker" placeholder="worker-0" aria-label="worker">
+      <input id="workerInput" placeholder="worker-0" aria-label="worker">
       <button class="btn btn-red" onclick="move()">Move</button>
       <button class="btn" onclick="post('/api/capture')">Capture</button>
       <button class="btn btn-yellow" onclick="post('/api/hibernate')">Hibernate</button>
@@ -282,7 +282,7 @@ async function post(url) {
 }
 
 async function move() {
-  const w = document.getElementById('worker').value.trim();
+  const w = document.getElementById('workerInput').value.trim();
   await post('/api/move' + (w ? '?worker=' + encodeURIComponent(w) : ''));
 }
 
