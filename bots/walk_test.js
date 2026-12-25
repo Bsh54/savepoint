@@ -17,7 +17,7 @@ const bots = []
 
 for (let i = start; i < start + count; i++) {
   const name = `wk${i}`
-  const bot = mineflayer.createBot({ host, port, version, username: name, auth: 'offline' })
+  const bot = mineflayer.createBot({ host, port, version, username: name, auth: 'offline', checkTimeoutInterval: 180000 })
   bots.push(bot)
   let heading = Math.random() * Math.PI * 2
   let nextTurn = 0

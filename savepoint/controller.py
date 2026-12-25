@@ -253,6 +253,15 @@ class Savepoint:
                 await task
             return None
 
+    async def _hold_game(self, signal: str) -> None:
+        """Stop or resume the game process, so its memory stops changing while the move copies it."""
+        script = (
+            'for p in /proc/[0-9]*; do c=$(tr "\\0" " " < $p/cmdline 2>/dev/null); '
+            'case "$c" in java*paper*) kill -' + signal + ' ${p#/proc/};; esac; done'
+        )
+        with contextlib.suppress(Exception):
+            await self.exec(["sh", "-c", script])
+
     async def move(self, worker: str | None = None, held_still_at_most=None) -> dict:
         started = time.monotonic()
         for attempt in range(4):
@@ -264,17 +273,21 @@ class Savepoint:
             elif info.phase == "stopped":
                 await self.start()
             progress = asyncio.create_task(self._move_progress())
+            await self._hold_game("STOP")
             await asyncio.sleep(0.5)
             try:
                 arrival = await self.client.machine.move(
                     self.machine, to=worker, held_still_at_most=held_still_at_most, wait=True
                 )
             except virtax.Conflict:
+                await self._hold_game("CONT")
                 await self._finish_progress(progress)
                 if attempt == 3:
                     raise
                 await asyncio.sleep(0.5)
                 continue
+            finally:
+                await self._hold_game("CONT")
             held = await self._finish_progress(progress)
             break
         placed = arrival.machine

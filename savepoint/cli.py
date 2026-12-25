@@ -70,10 +70,10 @@ async def run(args: argparse.Namespace) -> None:
         info = await controller.info()
         print(json.dumps(info.__dict__, indent=2))
     elif args.command == "move":
-        for attempt in range(3):
+        for attempt in range(6):
             result = await controller.move(args.worker, held_still_at_most=timedelta(seconds=2))
             print(json.dumps(result, indent=2))
-            if result.get("outcome") != "called-off" or attempt == 2:
+            if result.get("outcome") != "called-off" or attempt == 5:
                 break
             print("called off, trying again", flush=True)
             await asyncio.sleep(2)
