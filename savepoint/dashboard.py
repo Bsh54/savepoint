@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -60,7 +61,7 @@ def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI
                 for attempt in range(3):
                     if proxy is not None:
                         proxy.touch()
-                    result = await controller.move(worker)
+                    result = await controller.move(worker, held_still_at_most=timedelta(seconds=2))
                     if result.get("outcome") != "called-off" or attempt == 2:
                         break
                     await asyncio.sleep(2.0)
