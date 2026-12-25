@@ -315,3 +315,36 @@ async def test_cutover_refuses_a_fork_that_is_not_running():
     fake.machine.get = lambda machine: _not_running()
     with pytest.raises(RuntimeError):
         await controller.cutover("mch_2", "play.example.com", 25565, "http://dash")
+
+
+async def test_move_wakes_a_hibernated_machine_first():
+    controller, fake = make()
+    state = {"phase": "hibernated"}
+
+    async def get(machine):
+        return SimpleNamespace(
+            id=machine,
+            phase=state["phase"],
+            on=None,
+            name="mc",
+            moving=None,
+            called_off=None,
+            shape=SimpleNamespace(
+                devices=(
+                    virtax.NetDevice(network="net_1", name="eth0", address="10.64.0.3"),
+                )
+            ),
+        )
+
+    async def wake(machine, *, wait=False):
+        state["phase"] = "running"
+        return virtax.Arrived(
+            machine=SimpleNamespace(id=machine, phase="running", on="worker-1", name="mc")
+        )
+
+    fake.machine.get = get
+    fake.machine.wake = wake
+    result = await controller.move("worker-0")
+    assert state["phase"] == "running"
+    assert result["outcome"] == "arrived"
+    assert result["worker"] == "worker-0"
