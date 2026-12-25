@@ -3,57 +3,258 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Savepoint</title>
+<title>Savepoint · game servers that never kick you</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Caveat:wght@700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    --ink: #141414;
+    --red: #FE4A55;
+    --red-d: #E63340;
+    --lime: #C8FF3D;
+    --yellow: #FFD23F;
+    --soft: #FFF5F5;
+    --muted: #55555F;
+    --white: #fff;
+    --violet: #8B5CF6;
+    --sky: #5CC8FF;
+    --mint: #4BE3AC;
+    --bw: 2.5px;
+    --sh: 5px 5px 0 var(--ink);
+    --sh-lg: 8px 8px 0 var(--ink);
+    --r: 20px;
+    --display: 'Bricolage Grotesque', system-ui, sans-serif;
+    --hand: 'Caveat', cursive;
+    --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0b0e14; color: #d7dde8; }
-  header { padding: 20px 28px; border-bottom: 1px solid #1c2330; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
-  h1 { font-size: 18px; margin: 0; letter-spacing: .04em; }
-  .sub { color: #6b7a90; font-size: 12px; }
-  main { padding: 24px 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-  .card { background: #111621; border: 1px solid #1c2330; border-radius: 10px; padding: 16px; }
-  .label { color: #6b7a90; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
-  .value { font-size: 26px; margin-top: 6px; }
-  .ok { color: #5eead4; } .warn { color: #fbbf24; } .bad { color: #fb7185; }
-  .buttons { padding: 0 28px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  input { background: #0b0e14; color: #d7dde8; border: 1px solid #2a3648; border-radius: 8px; padding: 10px 12px; font: inherit; width: 150px; }
-  button { background: #1b2433; color: #d7dde8; border: 1px solid #2a3648; border-radius: 8px; padding: 10px 14px; font: inherit; cursor: pointer; }
-  button:hover { background: #243044; }
-  pre { padding: 0 28px 28px; color: #8b9bb4; font-size: 12px; white-space: pre-wrap; }
-  .events { padding: 0 28px 28px; color: #8b9bb4; font-size: 12px; }
-  .events div { padding: 2px 0; border-bottom: 1px solid #141a24; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--white); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+  a { color: inherit; }
+  .ticker { background: var(--lime); border-bottom: var(--bw) solid var(--ink); overflow: hidden; white-space: nowrap; }
+  .ticker-track { display: inline-flex; gap: 28px; padding: 10px 0; animation: marquee 26s linear infinite; font-weight: 700; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  .ticker-track span { padding-right: 28px; }
+  @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  header.site { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 22px 0; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+  .mark { width: 44px; height: 44px; display: grid; place-items: center; background: var(--red); color: #fff; border: var(--bw) solid var(--ink); border-radius: 14px; box-shadow: 4px 4px 0 var(--ink); font-family: var(--display); font-weight: 800; font-size: 18px; letter-spacing: -.04em; transform: rotate(-3deg); }
+  .brand strong { font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: -.03em; }
+  nav.links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  nav.links a { text-decoration: none; font-weight: 600; font-size: 14px; }
+  nav.links a:hover { color: var(--red); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: var(--bw) solid var(--ink); border-radius: 999px; font-weight: 700; font-size: 13px; background: var(--white); box-shadow: 3px 3px 0 var(--ink); }
+  .pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); border: 2px solid var(--ink); }
+  .pill.online { background: var(--lime); }
+  .pill.online .dot { background: var(--ink); }
+  .pill.sleeping { background: var(--yellow); }
+  .pill.sleeping .dot { background: var(--ink); }
+  .pill.moving { background: var(--sky); }
+  .pill.moving .dot { background: var(--ink); }
+  .pill.stopped { background: var(--soft); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 22px; border: var(--bw) solid var(--ink); border-radius: 14px; background: var(--white); color: var(--ink); font: 700 15px var(--body); text-decoration: none; cursor: pointer; box-shadow: 4px 4px 0 var(--ink); transition: transform .12s ease, box-shadow .12s ease; }
+  .btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
+  .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+  .btn-red { background: var(--red); color: #fff; }
+  .btn-lime { background: var(--lime); }
+  .btn-yellow { background: var(--yellow); }
+  .btn-ink { background: var(--ink); color: #fff; }
+  .btn-sm { padding: 9px 16px; font-size: 13px; border-radius: 999px; box-shadow: 3px 3px 0 var(--ink); }
+  .hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, .75fr); gap: 36px; align-items: start; padding: 34px 0 26px; }
+  .eyebrow { display: inline-block; background: var(--soft); border: var(--bw) solid var(--ink); border-radius: 999px; padding: 7px 14px; font-weight: 700; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; box-shadow: 3px 3px 0 var(--ink); }
+  h1 { font-family: var(--display); font-weight: 800; font-size: clamp(44px, 6.6vw, 82px); line-height: .95; letter-spacing: -.045em; margin: 18px 0 16px; }
+  .hl { display: inline-block; background: var(--red); color: #fff; border: var(--bw) solid var(--ink); border-radius: 16px; padding: 0 12px 4px; box-shadow: 5px 5px 0 var(--ink); transform: rotate(-1.2deg); }
+  .lede { color: var(--muted); font-size: 18px; max-width: 620px; margin: 0 0 24px; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .hand { font-family: var(--hand); font-weight: 700; color: var(--red); font-size: 26px; line-height: 1.1; transform: rotate(-3deg); display: inline-block; margin-top: 18px; }
+  .server { background: var(--white); border: var(--bw) solid var(--ink); border-radius: var(--r); box-shadow: var(--sh-lg); padding: 22px; }
+  .server-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .label { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .address { font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: -.02em; margin: 12px 0 4px; word-break: break-all; }
+  .server-note { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .server-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 18px; }
+  .mini div { background: var(--soft); border: 2px solid var(--ink); border-radius: 14px; padding: 10px; }
+  .mini b { display: block; font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: -.03em; }
+  .mini span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .sticker { display: inline-block; background: var(--lime); border: var(--bw) solid var(--ink); border-radius: 14px; padding: 8px 12px; font-weight: 700; font-size: 13px; box-shadow: 4px 4px 0 var(--ink); transform: rotate(2deg); margin-top: 14px; }
+  section { padding: 22px 0; }
+  .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  h2 { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 3.4vw, 42px); letter-spacing: -.04em; line-height: 1; margin: 0; }
+  .section-head p { color: var(--muted); margin: 0; max-width: 520px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+  .card { background: var(--white); border: var(--bw) solid var(--ink); border-radius: var(--r); box-shadow: var(--sh); padding: 20px; }
+  .card.lime { background: var(--lime); }
+  .card.yellow { background: var(--yellow); }
+  .card.red { background: var(--red); color: #fff; }
+  .card.red .label, .card.red .sub { color: #fff; }
+  .card.soft { background: var(--soft); }
+  .value { font-family: var(--display); font-weight: 800; font-size: 34px; letter-spacing: -.04em; line-height: 1; margin: 10px 0 6px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .controls { background: var(--soft); border: var(--bw) solid var(--ink); border-radius: var(--r); box-shadow: var(--sh); padding: 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  input { background: var(--white); color: var(--ink); border: var(--bw) solid var(--ink); border-radius: 14px; padding: 12px 14px; font: 600 14px var(--body); width: 170px; box-shadow: inset 2px 2px 0 rgba(20,20,20,.08); }
+  input:focus { outline: 3px solid var(--lime); outline-offset: 2px; }
+  .events { background: var(--white); border: var(--bw) solid var(--ink); border-radius: var(--r); box-shadow: var(--sh); padding: 8px 18px; max-height: 280px; overflow: auto; }
+  .event { display: flex; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1.5px dashed rgba(20,20,20,.25); font-size: 13px; }
+  .event:last-child { border-bottom: 0; }
+  .event time { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 72px; }
+  .badge { display: inline-block; padding: 3px 9px; border: 2px solid var(--ink); border-radius: 999px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; background: var(--white); }
+  .badge.wake { background: var(--lime); }
+  .badge.hibernate { background: var(--yellow); }
+  .badge.connect-error, .badge.wake-error, .badge.hibernate-error { background: var(--red); color: #fff; }
+  pre#log { background: var(--ink); color: #fff; border: var(--bw) solid var(--ink); border-radius: 14px; padding: 14px 16px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; max-height: 130px; overflow: auto; margin: 14px 0 0; }
+  footer { margin-top: 26px; border-top: var(--bw) solid var(--ink); background: var(--soft); padding: 26px 0 34px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 13px; }
+  footer a { font-weight: 700; color: var(--ink); }
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; gap: 24px; }
+    .mini { grid-template-columns: repeat(3, 1fr); }
+  }
 </style>
 </head>
 <body>
-<header><h1>SAVEPOINT</h1><span class="sub">game servers that never kick you</span></header>
-<main>
-  <div class="card"><div class="label">machine</div><div class="value" id="phase">...</div><div class="sub" id="worker"></div></div>
-  <div class="card"><div class="label">players connected</div><div class="value" id="active">0</div><div class="sub" id="total"></div></div>
-  <div class="card"><div class="label">wakes</div><div class="value" id="wakes">0</div><div class="sub" id="hibernations"></div></div>
-  <div class="card"><div class="label">traffic</div><div class="value" id="traffic">0 B</div><div class="sub" id="target"></div></div>
-  <div class="card"><div class="label">last move</div><div class="value" id="move_outcome">-</div><div class="sub" id="move_detail"></div></div>
-</main>
-<div class="buttons">
-  <input id="worker" placeholder="worker-2">
-  <button onclick="move()">move</button>
-  <button onclick="post('/api/capture')">capture</button>
-  <button onclick="post('/api/hibernate')">hibernate</button>
-  <button onclick="post('/api/wake')">wake</button>
-  <button onclick="post('/api/fork?name=fork-1')">fork</button>
+<div class="ticker" aria-hidden="true">
+  <div class="ticker-track">
+    <span>SLEEP WHEN EMPTY</span><span>WAKE ON JOIN</span><span>MOVE WITHOUT A KICK</span><span>FORK THE WORLD</span><span>CUT OVER WITHOUT A RECONNECT</span>
+    <span>SLEEP WHEN EMPTY</span><span>WAKE ON JOIN</span><span>MOVE WITHOUT A KICK</span><span>FORK THE WORLD</span><span>CUT OVER WITHOUT A RECONNECT</span>
+  </div>
 </div>
-<pre id="log"></pre>
-<div class="events" id="events"></div>
+
+<div class="wrap">
+  <header class="site">
+    <a class="brand" href="/">
+      <span class="mark">SP</span>
+      <strong>SAVEPOINT</strong>
+    </a>
+    <nav class="links">
+      <a href="#live">Live status</a>
+      <a href="#controls">Controls</a>
+      <a href="#events">Events</a>
+      <a href="https://github.com/Bsh54/savepoint" target="_blank" rel="noreferrer">GitHub</a>
+      <span class="pill" id="headerPill"><span class="dot"></span><span id="headerPillText">checking</span></span>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <span class="eyebrow">Game servers on virtax</span>
+      <h1>Game servers that <span class="hl">never kick you.</span></h1>
+      <p class="lede">Move a live Minecraft server to another worker, put it to sleep when it is empty, wake it on the next join, and fork the world without touching the players.</p>
+      <div class="hero-actions">
+        <button class="btn btn-red" onclick="copyAddress()">Join the server</button>
+        <a class="btn" href="https://github.com/Bsh54/savepoint" target="_blank" rel="noreferrer">View on GitHub</a>
+      </div>
+      <span class="hand">sleep when empty, wake on join</span>
+    </div>
+    <aside class="server">
+      <div class="server-top">
+        <span class="label">Your server</span>
+        <span class="pill" id="serverPill"><span class="dot"></span><span id="serverPillText">checking</span></span>
+      </div>
+      <div class="address" id="serverAddress">savepoint-shadrak-02.boxd.sh:51879</div>
+      <p class="server-note">Minecraft Java 1.21.8. The first join wakes the machine and holds your connection.</p>
+      <div class="server-actions">
+        <button class="btn btn-sm btn-red" onclick="copyAddress()">Copy address</button>
+        <button class="btn btn-sm btn-lime" onclick="post('/api/wake')">Wake</button>
+      </div>
+      <div class="mini">
+        <div><b id="miniPlayers">0</b><span>players</span></div>
+        <div><b id="miniWakes">0</b><span>wakes</span></div>
+        <div><b id="miniWakeMs">-</b><span>last wake</span></div>
+      </div>
+      <span class="sticker">0 disconnects on move</span>
+    </aside>
+  </section>
+
+  <section id="live">
+    <div class="section-head">
+      <h2>Live status</h2>
+      <p>The dashboard reads the machine and the proxy every two seconds.</p>
+    </div>
+    <div class="grid">
+      <div class="card" id="phaseCard">
+        <div class="label">Machine</div>
+        <div class="value" id="phase">...</div>
+        <div class="sub" id="worker"></div>
+      </div>
+      <div class="card lime">
+        <div class="label">Players connected</div>
+        <div class="value" id="players">0</div>
+        <div class="sub" id="total"></div>
+      </div>
+      <div class="card yellow">
+        <div class="label">Wakes</div>
+        <div class="value" id="wakes">0</div>
+        <div class="sub" id="hibernations"></div>
+      </div>
+      <div class="card soft">
+        <div class="label">Traffic</div>
+        <div class="value" id="traffic">0 B</div>
+        <div class="sub" id="target"></div>
+      </div>
+      <div class="card" id="moveCard">
+        <div class="label">Last move</div>
+        <div class="value" id="move_outcome">-</div>
+        <div class="sub" id="move_detail"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="controls">
+    <div class="section-head">
+      <h2>Controls</h2>
+      <p>Move the live server, capture a point, fork it, or put it to sleep.</p>
+    </div>
+    <div class="controls">
+      <input id="worker" placeholder="worker-0" aria-label="worker">
+      <button class="btn btn-red" onclick="move()">Move</button>
+      <button class="btn" onclick="post('/api/capture')">Capture</button>
+      <button class="btn btn-yellow" onclick="post('/api/hibernate')">Hibernate</button>
+      <button class="btn btn-lime" onclick="post('/api/wake')">Wake</button>
+      <button class="btn" onclick="post('/api/fork?name=fork-1')">Fork</button>
+    </div>
+    <pre id="log"></pre>
+  </section>
+
+  <section id="events">
+    <div class="section-head">
+      <h2>Events</h2>
+      <p>Wakes, hibernations and connection errors from the proxy.</p>
+    </div>
+    <div class="events" id="eventsList"></div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>Savepoint · virtax holiday hackathon 2026</span>
+    <span>Built on <a href="https://virtax.dev" target="_blank" rel="noreferrer">virtax</a> · <a href="https://github.com/Bsh54/savepoint" target="_blank" rel="noreferrer">source</a></span>
+  </div>
+</footer>
+
 <script>
+const SERVER_ADDRESS = 'savepoint-shadrak-02.boxd.sh:51879';
 const fmt = n => n < 1024 ? n + ' B' : n < 1048576 ? (n/1024).toFixed(1) + ' KB' : (n/1048576).toFixed(1) + ' MB';
+const pillClass = phase => phase === 'running' ? 'online' : phase === 'hibernated' ? 'sleeping' : phase === 'moving' ? 'moving' : 'stopped';
+const pillText = phase => phase === 'running' ? 'online' : phase === 'hibernated' ? 'sleeping' : phase === 'moving' ? 'moving' : phase || 'unknown';
+
+function setPill(id, textId, phase) {
+  const pill = document.getElementById(id);
+  pill.className = 'pill ' + pillClass(phase);
+  document.getElementById(textId).textContent = pillText(phase);
+}
+
 async function refresh() {
   try {
-    const r = await fetch('/api/status'); const s = await r.json();
+    const r = await fetch('/api/status');
+    const s = await r.json();
     const m = s.machine, p = s.proxy || {};
-    document.getElementById('phase').textContent = m.phase;
-    document.getElementById('phase').className = 'value ' + (m.phase === 'running' ? 'ok' : m.phase === 'hibernated' ? 'warn' : 'bad');
+    const phase = m.phase || 'unknown';
+    document.getElementById('phase').textContent = phase;
+    document.getElementById('phaseCard').className = 'card ' + (phase === 'running' ? 'lime' : phase === 'hibernated' ? 'yellow' : '');
     document.getElementById('worker').textContent = (m.worker || '') + (m.moving ? ' -> ' + m.moving : '') + (m.called_off ? ' | ' + m.called_off : '');
-    document.getElementById('active').textContent = p.players ?? 0;
+    document.getElementById('players').textContent = p.players ?? 0;
     document.getElementById('total').textContent = (p.total ?? 0) + ' total' + (p.active != null && p.active !== p.players ? ' | ' + p.active + ' open' : '');
     document.getElementById('wakes').textContent = p.wakes ?? 0;
     document.getElementById('hibernations').textContent = (p.hibernations ?? 0) + ' hibernations' + (p.last_wake_ms != null ? ' | last wake ' + p.last_wake_ms + ' ms' : '');
@@ -61,21 +262,41 @@ async function refresh() {
     document.getElementById('target').textContent = p.target ? p.target.host + ':' + p.target.port : '';
     const lm = s.last_move;
     document.getElementById('move_outcome').textContent = lm ? lm.outcome : '-';
-    document.getElementById('move_outcome').className = 'value ' + (lm && lm.outcome === 'arrived' ? 'ok' : lm ? 'warn' : '');
+    document.getElementById('moveCard').className = 'card ' + (lm && lm.outcome === 'arrived' ? 'lime' : lm ? 'yellow' : '');
     document.getElementById('move_detail').textContent = lm ? (lm.worker || '') + ' | ' + lm.move_ms + ' ms' + (lm.held_still_ms != null ? ' | held still ' + lm.held_still_ms + ' ms' : '') + (lm.why ? ' | ' + lm.why : '') : '';
-    document.getElementById('events').innerHTML = (p.events || []).slice().reverse().map(e => '<div>' + new Date(e.at * 1000).toLocaleTimeString() + ' ' + e.kind + ' ' + (e.detail || '') + '</div>').join('');
+    document.getElementById('miniPlayers').textContent = p.players ?? 0;
+    document.getElementById('miniWakes').textContent = p.wakes ?? 0;
+    document.getElementById('miniWakeMs').textContent = p.last_wake_ms != null ? p.last_wake_ms + ' ms' : '-';
+    setPill('headerPill', 'headerPillText', phase);
+    setPill('serverPill', 'serverPillText', phase);
+    const events = (p.events || []).slice().reverse();
+    document.getElementById('eventsList').innerHTML = events.length ? events.map(e => '<div class="event"><time>' + new Date(e.at * 1000).toLocaleTimeString() + '</time><span class="badge ' + e.kind + '">' + e.kind + '</span><span>' + (e.detail || '') + '</span></div>').join('') : '<div class="event"><span class="badge">idle</span><span>No events yet.</span></div>';
   } catch (e) {}
 }
+
 async function post(url) {
-  const r = await fetch(url, {method: 'POST'}); const t = await r.text();
+  const r = await fetch(url, {method: 'POST'});
+  const t = await r.text();
   document.getElementById('log').textContent = url + ' -> ' + t;
   refresh();
 }
+
 async function move() {
   const w = document.getElementById('worker').value.trim();
   await post('/api/move' + (w ? '?worker=' + encodeURIComponent(w) : ''));
 }
-refresh(); setInterval(refresh, 2000);
+
+async function copyAddress() {
+  try {
+    await navigator.clipboard.writeText(SERVER_ADDRESS);
+    document.getElementById('log').textContent = 'copied ' + SERVER_ADDRESS;
+  } catch (e) {
+    document.getElementById('log').textContent = 'server address: ' + SERVER_ADDRESS;
+  }
+}
+
+refresh();
+setInterval(refresh, 2000);
 </script>
 </body>
 </html>
