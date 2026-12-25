@@ -137,6 +137,19 @@ async def test_wait_ready_gives_up_when_the_port_stays_closed():
     assert await proxy.wait_ready(timeout=0.6) is False
 
 
+async def test_wait_ready_waits_out_the_settle_time():
+    backend = FakeBackend("running")
+    echo, echo_port = await echo_server(b"OK")
+    proxy = GameProxy(backend, ("127.0.0.1", echo_port), listen_port=0, idle_seconds=60)
+    try:
+        started = asyncio.get_running_loop().time()
+        assert await proxy.wait_ready(timeout=2.0, settle=0.4) is True
+        assert asyncio.get_running_loop().time() - started >= 0.4
+    finally:
+        echo.close()
+        await echo.wait_closed()
+
+
 async def test_target_switch_sends_new_connections_to_the_new_machine():
     backend = FakeBackend("running")
     first, first_port = await echo_server(b"ONE:")

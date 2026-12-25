@@ -50,14 +50,16 @@ def create_app(controller: Savepoint, proxy: GameProxy | None = None) -> FastAPI
                     info = await controller.info()
                     if info.phase == "hibernated":
                         await controller.wake()
-                        await proxy.wait_ready()
+                        await proxy.wait_ready(settle=8.0)
                     elif info.phase == "stopped":
                         await controller.start()
-                        await proxy.wait_ready()
+                        await proxy.wait_ready(settle=8.0)
                     elif info.phase == "paused":
                         await controller.resume()
-                        await proxy.wait_ready()
+                        await proxy.wait_ready(settle=8.0)
                 for attempt in range(3):
+                    if proxy is not None:
+                        proxy.touch()
                     result = await controller.move(worker)
                     if result.get("outcome") != "called-off" or attempt == 2:
                         break

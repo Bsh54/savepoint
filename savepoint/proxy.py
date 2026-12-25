@@ -88,8 +88,8 @@ class GameProxy:
         """Push the idle deadline back, so an action started now is not hibernated under it."""
         self.stats.last_activity = time.monotonic()
 
-    async def wait_ready(self, timeout: float | None = None) -> bool:
-        """Wait until the game port accepts a connection, so a move does not race the boot writes."""
+    async def wait_ready(self, timeout: float | None = None, settle: float = 0.0) -> bool:
+        """Wait until the game port accepts a connection, then let the boot writes settle."""
         host, port = self.stats.target
         deadline = time.monotonic() + (timeout if timeout is not None else self.connect_timeout)
         while time.monotonic() < deadline:
@@ -99,10 +99,17 @@ class GameProxy:
                 writer.close()
                 with contextlib.suppress(Exception):
                     await writer.wait_closed()
-                return True
+                break
             except (OSError, asyncio.TimeoutError):
                 await asyncio.sleep(0.5)
-        return False
+        else:
+            return False
+        while settle > 0:
+            self.touch()
+            step = min(0.5, settle)
+            await asyncio.sleep(step)
+            settle -= step
+        return True
 
     @property
     def port(self) -> int:
