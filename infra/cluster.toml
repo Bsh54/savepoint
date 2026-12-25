@@ -1,5 +1,5 @@
-# Savepoint cluster: one control node, two workers, one ingress, a shared bucket pool.
-# Replace every <placeholder> and the example IPs before running virtax-install up.
+# Savepoint cluster: one control node with the ingress beside it, two workers,
+# a shared bucket pool. Replace every <placeholder> before running virtax-install up.
 # Docs: https://docs.virtax.dev/setup/install/servers
 
 [release]
@@ -17,33 +17,30 @@ name = "ports"
 use = "ports"
 blocks = ["<PUBLIC_IP>/32"]
 
+[[cluster.ranges]]
+name = "hosts"
+use = "hosts"
+blocks = ["<PUBLIC_IP>/32"]
+
 [cluster.worker]
 outside = "eth0"
 
-[cluster.worker.storage]
-local = "/var/lib/virtax/storage"
-
 # Shared pool in an S3-compatible bucket. Works with two workers.
 # The store must support conditional writes (If-None-Match, If-Match).
+# Each worker takes a 64 GiB piece, so the pool must be at least 128 GiB.
 [cluster.worker.storage.pools.data]
 store = "s3"
 endpoint = "https://<ACCOUNT_ID>.r2.cloudflarestorage.com"
 bucket = "savepoint-pool"
 prefix = "cluster-1/data"
 region = "auto"
-size = "200GiB"
+size = "256GiB"
 key = { id = "<ACCESS_KEY_ID>", secret = "<SECRET_ACCESS_KEY>" }
 
-# Faster alternative: an NVMe-oF TCP target on one of the machines.
-# Comment the bucket pool above, uncomment this, and give each worker its own
-# [worker.storage.target] block with host_nqn and host_id (see cluster.example.toml).
-# [cluster.worker.storage.target]
-# paths = ["<NVME_TARGET_IP>:4420"]
-# subsystem = "nqn.2026-12.savepoint:nvme"
-#
-# [cluster.worker.storage.pools.data]
-# nguid = "<32_HEX_NGUID>"
-
+# The control node and the ingress share the control host. In a cluster of
+# several hosts an ingress and a worker cannot share a host, so the ingress
+# sits beside the control on its own internal address (<INGRESS_INTERNAL_IP>,
+# added as an alias on the control host's interface).
 [[control]]
 name = "ctl-0"
 ssh = "root@<CTL_IP>"
@@ -63,7 +60,7 @@ spare = 2
 
 [[ingress]]
 name = "ingress-0"
-ssh = "root@<INGRESS_IP>"
-at = "<INGRESS_IP>"
+ssh = "root@<CTL_IP>"
+at = "<INGRESS_INTERNAL_IP>"
 addresses = ["<PUBLIC_IP>"]
 # edge = ["eth0"]

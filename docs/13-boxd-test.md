@@ -99,3 +99,27 @@ Un service `virtax-forward.service` (oneshot) rend ces deux règles persistantes
 **Le proxy dans un invité ne joint pas l'API de l'hôte.** Depuis une machine du réseau `10.64.0.0/16`, `10.49.6.73:7400` tombe dans un NAT en épingle et ne répond pas. Pour le test single-node, le proxy tourne donc sur l'hôte boxd (venv `~/savepoint-venv`, `VIRTAX_API=10.49.6.73`). Pour le cluster à deux workers, le proxy peut tourner sur la machine control/ingress, ou il faut corriger le NAT en épingle.
 
 **Publier un port de l'hôte.** `boxd machine proxy add --vm savepoint-shadrak-01 --port 25565 --raw` donne `savepoint-shadrak-01.boxd.sh:58708` en TCP public.
+
+## Cluster à deux workers (25 décembre 2026)
+
+Trois machines boxd 4 vCPU / 16 GiB : `savepoint-shadrak-01` (control + ingress), `savepoint-shadrak-02` (worker-0), `savepoint-shadrak-03` (worker-1). Noyau `6.18.0-boxd6` sur 02 et 03 : `vhost_net` et `dummy` y sont déjà présents, rien à compiler. Le noyau `6.18.0-boxd5` de 01 garde les modules compilés.
+
+**Le pool partagé**
+
+Bucket Cloudflare R2 `savepoint-pool`, pool S3 de 256 GiB. Un pool de 50 GiB ne suffit pas : chaque worker réclame une part de 64 GiB, et le move reste bloqué sur `the pool volume data of 50 GiB is shared by 2 workers, and each needs a piece of 64 GiB of its own`. Les clés S3 sont dans `~/.secrets/r2-savepoint.json`.
+
+**L'ingress sur la même machine que le control**
+
+`virtax-install` refuse un ingress et un worker sur la même machine dans un cluster de plusieurs hôtes. L'ingress est donc sur 01 avec le control, mais sur une adresse à part : `10.49.6.74/32` ajoutée à `eth0`, `at = "10.49.6.74"` et `addresses = ["10.49.6.73"]`. Les workers sont sur 02 et 03.
+
+**Les mesures**
+
+- Move live avec un bot connecté : `move_ms` 9426,9, `held_still_ms` 123,0, `outcome` arrived, zéro déconnexion du bot.
+- Move à vide : `held_still_ms` 176,0 et 217,0 selon les essais, `move_ms` 7,9 à 9,0 s.
+- Fork sur l'autre worker : `fork_ms` 26495,6, RCON répond sur la copie.
+- Réveil par le proxy : 4621,6 ms après une hibernation.
+- Le proxy tourne sur l'hôte worker-0 (`savepoint-shadrak-02`), qui joint l'API `10.49.6.73:7400` et la machine `10.64.0.2:25565`. Port public : `boxd machine proxy add --vm savepoint-shadrak-02 --port 25565 --raw` donne `savepoint-shadrak-02.boxd.sh:51879`.
+
+**Ce que ça valide**
+
+Le move, le fork sur l'autre worker, le réveil et le proxy fonctionnent sur un vrai cluster à deux workers. Le bot reste connecté pendant le move.

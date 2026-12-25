@@ -76,8 +76,8 @@ savepoint wake
 - Proxy: implemented and tested (wake coalescing, idle hibernate, target switch, start a stopped machine).
 - Controller: implemented against the virtax Python SDK 0.1.20 (`move`, `hibernate`, `wake`, `capture`, `fork`, `promote`), with `Arrived`, `CalledOff` and `Overtaken` handled and `exec` through the SDK.
 - Dashboard: implemented (FastAPI plus a single HTML page).
-- Verified on a boxd machine: Minecraft 1.21.8 in a virtax machine, capture, hibernate, wake in 549 ms, fork in 2.4 s, three bots through the proxy, idle hibernate and wake on the next join.
-- Live move: implemented; the two-worker cluster is the next step.
+- Verified on a two-worker cluster: Minecraft 1.21.8 in a virtax machine, live move with a bot connected (9.4 s, 123 ms held still, zero disconnects), fork on the other worker (26.5 s), wake through the proxy (4.6 s), hibernate after idle.
+- The single-node test, with a local file pool, woke in 549 ms and forked in 2.4 s. The two-worker cluster uses an R2 bucket pool, which is slower.
 
 ## Built on the shoulders of
 

@@ -9,16 +9,16 @@ Format : enregistrement d'écran, 1920x1080, voix off ou sous-titres en anglais.
 | 0:00 | Titre | « Savepoint. Game servers on virtax that never kick you. » | Un serveur Minecraft qu'on déplace, endort et clone sans éjecter un joueur. |
 | 0:10 | Tableau de bord | 10 bots connectés, 20 TPS, worker-1 | Dix joueurs en ligne. Le serveur tourne sur worker-1. |
 | 0:25 | Terminal | `savepoint move --worker worker-2` | On déplace le serveur vivant. |
-| 0:35 | Graphe de ping | Pic de 31 ms, aucun bot déconnecté, TPS 20 | 31 ms de gel. Zéro déconnexion. |
+| 0:35 | Graphe de ping | Pic de 123 ms, aucun bot déconnecté, TPS 20 | 123 ms de gel. Zéro déconnexion. |
 | 0:50 | Tableau de bord | Les bots partent, phase hibernated, RAM libérée | Le serveur vide s'endort. |
 | 1:05 | Terminal | Un bot rejoint | Le proxy tient la connexion et réveille la machine. |
-| 1:15 | Tableau de bord | Phase running sur worker-2, bot dans le monde | Réveil sur l'autre worker en 0,09 s. |
+| 1:15 | Tableau de bord | Phase running sur worker-2, bot dans le monde | Réveil sur l'autre worker en 4,6 s. |
 | 1:30 | Terminal | `savepoint capture --name before-mod` | On capture le monde vivant. |
 | 1:40 | Terminal | `savepoint fork --name mod-test --worker worker-1` | On clone le monde sur l'autre worker. |
 | 1:50 | Écran du fork | Le mod plante la copie | La copie meurt. Le monde vivant n'a rien vu. |
 | 2:05 | Terminal | Refork, le mod passe, `savepoint promote` | On promeut la copie. |
 | 2:20 | Tableau de bord | Les bots se reconnectent au nouveau monde | Le nouveau monde prend le port. |
-| 2:35 | Écran chiffres | fork 0,27 s, wake 0,09 s, move 31 ms, 0 déconnexion | Les chiffres. |
+| 2:35 | Écran chiffres | fork 26,5 s, wake 4,6 s, move 123 ms, 0 déconnexion | Les chiffres. |
 | 2:50 | Fin | « github.com/.../savepoint » | Le code est public. |
 
 **Commandes à répéter avant l'enregistrement**

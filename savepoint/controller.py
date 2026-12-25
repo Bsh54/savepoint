@@ -170,7 +170,7 @@ class Savepoint:
 
     async def _finish_progress(self, task: asyncio.Task):
         try:
-            return await asyncio.wait_for(task, timeout=0.5)
+            return await asyncio.wait_for(task, timeout=2.0)
         except Exception:
             task.cancel()
             with contextlib.suppress(Exception):
@@ -180,6 +180,7 @@ class Savepoint:
     async def move(self, worker: str | None = None, held_still_at_most=None) -> dict:
         started = time.monotonic()
         progress = asyncio.create_task(self._move_progress())
+        await asyncio.sleep(0.5)
         try:
             arrival = await self.client.machine.move(
                 self.machine, to=worker, held_still_at_most=held_still_at_most, wait=True
