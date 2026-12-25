@@ -105,7 +105,7 @@ class GameProxy:
 
     def _done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(asyncio.CancelledError, Exception):
             task.result()
 
     async def stop(self) -> None:
@@ -306,7 +306,7 @@ class GameProxy:
         _, pending = await asyncio.wait({up_task, down_task}, return_when=asyncio.FIRST_COMPLETED)
         for task in pending:
             task.cancel()
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         for writer in (backend_writer, client_writer):
             with contextlib.suppress(Exception):
