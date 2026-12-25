@@ -152,7 +152,7 @@
         <span class="label">Your server</span>
         <span class="pill" id="serverPill"><span class="dot"></span><span id="serverPillText">checking</span></span>
       </div>
-      <div class="address" id="serverAddress">savepoint-shadrak-02.boxd.sh:51879</div>
+      <div class="address" id="serverAddress">mc.shadrakbessanh.me:25565</div>
       <p class="server-note">Minecraft Java 1.21.8. The first join wakes the machine and holds your connection.</p>
       <div class="server-actions">
         <button class="btn btn-sm btn-red" onclick="copyAddress()">Copy address</button>
@@ -234,7 +234,7 @@
 </footer>
 
 <script>
-const SERVER_ADDRESS = 'savepoint-shadrak-02.boxd.sh:51879';
+const SERVER_ADDRESS = 'mc.shadrakbessanh.me:25565';
 const fmt = n => n < 1024 ? n + ' B' : n < 1048576 ? (n/1024).toFixed(1) + ' KB' : (n/1048576).toFixed(1) + ' MB';
 const pillClass = phase => phase === 'running' ? 'online' : phase === 'hibernated' ? 'sleeping' : phase === 'moving' ? 'moving' : 'stopped';
 const pillText = phase => phase === 'running' ? 'online' : phase === 'hibernated' ? 'sleeping' : phase === 'moving' ? 'moving' : phase || 'unknown';
